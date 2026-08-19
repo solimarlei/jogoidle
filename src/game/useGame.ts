@@ -213,8 +213,21 @@ export function useGame(canvasRef: React.RefObject<HTMLCanvasElement | null>) {
       s.money -= u.custo;
       s.upgrades.push(id);
       sfx.upgrade();
+      rendererRef.current?.setUpgrades(s.upgrades);
       rendererRef.current?.celebrate("upgrade");
-      pushToast("Melhoria ativa!", u.nome, "buy");
+      const hint: Record<string, string> = {
+        cafe: "ombrelones nas bancas",
+        asfalto: "asfalto repintado",
+        semaforo: "semáforos nas vias",
+        plano: "árvores + 1 andar nos prédios",
+        marketing: "toldos, outdoors e neon",
+        metro: "VLT na avenida",
+        solar: "painéis solares nos telhados",
+        cincoG: "antenas 5G pulsando",
+        turismo: "casas reformadas + balões",
+        ia: "drones e hologramas",
+      };
+      pushToast("Melhoria ativa!", `${u.nome} • ${hint[id] ?? "cidade melhorou"}`, "buy");
     },
     [pushToast],
   );
@@ -358,6 +371,7 @@ export function useGame(canvasRef: React.RefObject<HTMLCanvasElement | null>) {
 
       renderer.setSnapshot(s.counts, nowSec);
       renderer.setPop(population());
+      renderer.setUpgrades(s.upgrades);
       renderer.frame(dt, nowSec);
 
       // HUD ~8x/s

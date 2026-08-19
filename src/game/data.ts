@@ -71,16 +71,16 @@ export const COST_MULT = 1.15;
 
 // ── Melhorias ────────────────────────────────────────────────────────────
 export const UPGRADES: UpgradeDef[] = [
-  { id: "cafe", nome: "Café da Prefeitura", desc: "Toque rende +2", custo: 400, tipo: "toque", mult: 2 },
-  { id: "asfalto", nome: "Asfalto Novo", desc: "Toque ×2", custo: 2500, tipo: "toque", mult: 2 },
-  { id: "semaforo", nome: "Semáforo Inteligente", desc: "Renda +25%", custo: 18000, tipo: "renda", mult: 1.25 },
-  { id: "plano", nome: "Plano Diretor", desc: "Renda +40%", custo: 150000, tipo: "renda", mult: 1.4 },
-  { id: "marketing", nome: "Marketing da Cidade", desc: "Toque ×3", custo: 900000, tipo: "toque", mult: 3 },
-  { id: "metro", nome: "Metrô Leve", desc: "Renda +50%", custo: 7500000, tipo: "renda", mult: 1.5 },
-  { id: "solar", nome: "Energia Solar", desc: "Renda +75%", custo: 55000000, tipo: "renda", mult: 1.75 },
-  { id: "cincoG", nome: "5G Municipal", desc: "Toque ×4", custo: 350000000, tipo: "toque", mult: 4 },
-  { id: "turismo", nome: "Turismo Internacional", desc: "Renda ×2", custo: 2400000000, tipo: "renda", mult: 2 },
-  { id: "ia", nome: "IA Urbana", desc: "Renda ×2,5", custo: 45000000000, tipo: "renda", mult: 2.5 },
+  { id: "cafe", nome: "Café da Prefeitura", desc: "Toque +2 · ombrelones nas bancas", custo: 400, tipo: "toque", mult: 2 },
+  { id: "asfalto", nome: "Asfalto Novo", desc: "Toque ×2 · asfalto repintado", custo: 2500, tipo: "toque", mult: 2 },
+  { id: "semaforo", nome: "Semáforo Inteligente", desc: "Renda +25% · semáforos nas vias", custo: 18000, tipo: "renda", mult: 1.25 },
+  { id: "plano", nome: "Plano Diretor", desc: "Renda +40% · árvores e +1 andar", custo: 150000, tipo: "renda", mult: 1.4 },
+  { id: "marketing", nome: "Marketing da Cidade", desc: "Toque ×3 · toldos, neon e outdoor", custo: 900000, tipo: "toque", mult: 3 },
+  { id: "metro", nome: "Metrô Leve", desc: "Renda +50% · VLT na avenida", custo: 7500000, tipo: "renda", mult: 1.5 },
+  { id: "solar", nome: "Energia Solar", desc: "Renda +75% · painéis nos telhados", custo: 55000000, tipo: "renda", mult: 1.75 },
+  { id: "cincoG", nome: "5G Municipal", desc: "Toque ×4 · antenas 5G pulsando", custo: 350000000, tipo: "toque", mult: 4 },
+  { id: "turismo", nome: "Turismo Internacional", desc: "Renda ×2 · casas novas e balões", custo: 2400000000, tipo: "renda", mult: 2 },
+  { id: "ia", nome: "IA Urbana", desc: "Renda ×2,5 · drones e hologramas", custo: 45000000000, tipo: "renda", mult: 2.5 },
 ];
 
 // ── Conquistas (+2% de renda cada) ──────────────────────────────────────

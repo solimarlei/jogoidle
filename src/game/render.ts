@@ -82,6 +82,15 @@ export class CityRenderer {
   private tickAcc = 0;
   private lastSnap = "";
 
+  // ── efeitos visuais das melhorias ───────────────────────────────────
+  private ups: Set<string> = new Set();
+  private upsKey = "";
+  private trees: { x: number; s: number; p: number }[] = [];
+  private drones: { x: number; y: number; vx: number; ph: number }[] = [];
+  private balloons: { x: number; y: number; v: number; ph: number; c1: string; c2: string }[] = [];
+  private tramX = -220;
+  private ambientAcc = 0;
+
   constructor(canvas: HTMLCanvasElement) {
     this.cv = canvas;
     this.ctx = canvas.getContext("2d")!;
@@ -132,6 +141,33 @@ export class CityRenderer {
       c: carColors[Math.floor(r() * carColors.length)],
       len: 16 + r() * 12,
     }));
+    // árvores da calçada (Plano Diretor)
+    this.trees = [];
+    let tx = 16 + r() * 34;
+    while (tx < this.W - 12) {
+      this.trees.push({ x: tx, s: 0.8 + r() * 0.5, p: r() * 6.28 });
+      tx += 52 + r() * 48;
+    }
+    // drones (IA Urbana)
+    this.drones = Array.from({ length: 3 }, () => ({
+      x: r() * this.W,
+      y: this.groundY() * (0.16 + r() * 0.32),
+      vx: (r() > 0.5 ? 1 : -1) * (18 + r() * 26),
+      ph: r() * 6.28,
+    }));
+    // balões (Turismo)
+    this.balloons = [
+      { x: r() * this.W, y: this.H * 0.1, v: 6 + r() * 3, ph: r() * 6.28, c1: "#ff5d5d", c2: "#ffd23f" },
+      { x: r() * this.W, y: this.H * 0.21, v: 4 + r() * 3, ph: r() * 6.28, c1: "#59c2ff", c2: "#ffffff" },
+    ];
+  }
+
+  /** Atualiza o conjunto de melhorias compradas (muda o visual da cidade) */
+  setUpgrades(ids: string[]) {
+    const key = ids.slice().sort().join(",");
+    if (key === this.upsKey) return;
+    this.upsKey = key;
+    this.ups = new Set(ids);
   }
 
   groundY() {
@@ -426,6 +462,44 @@ export class CityRenderer {
       ctx.globalAlpha = 1;
     }
 
+    // balões de ar quente (Turismo Internacional)
+    if (this.ups.has("turismo")) {
+      for (const bl of this.balloons) {
+        bl.x += bl.v * dt;
+        if (bl.x > W + 60) bl.x = -60;
+        const by = bl.y + Math.sin(now * 0.6 + bl.ph) * 8;
+        ctx.globalAlpha = 0.95 - night * 0.25;
+        ctx.fillStyle = shade(bl.c1, -night * 0.3);
+        ctx.beginPath();
+        ctx.arc(bl.x, by, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = shade(bl.c2, -night * 0.3);
+        ctx.beginPath();
+        ctx.ellipse(bl.x - 5, by, 3.6, 12.6, 0, 0, Math.PI * 2);
+        ctx.ellipse(bl.x + 5, by, 3.6, 12.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(bl.x - 5, by + 11);
+        ctx.lineTo(bl.x - 3, by + 17);
+        ctx.lineTo(bl.x + 3, by + 17);
+        ctx.lineTo(bl.x + 5, by + 11);
+        ctx.closePath();
+        ctx.fillStyle = shade(bl.c1, -(0.2 + night * 0.3));
+        ctx.fill();
+        ctx.strokeStyle = "rgba(40,30,20,0.6)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bl.x - 3, by + 17);
+        ctx.lineTo(bl.x - 3, by + 20);
+        ctx.moveTo(bl.x + 3, by + 17);
+        ctx.lineTo(bl.x + 3, by + 20);
+        ctx.stroke();
+        ctx.fillStyle = shade("#8a5a2b", -night * 0.4);
+        ctx.fillRect(bl.x - 4, by + 20, 8, 6);
+        ctx.globalAlpha = 1;
+      }
+    }
+
     // silhuetas distantes
     const hazeC = mix(mix(hor, "#0a1030", 0.45), "#0a1030", night * 0.35);
     ctx.fillStyle = hazeC;
@@ -439,19 +513,91 @@ export class CityRenderer {
 
     // prédios (linha de trás primeiro)
     this.drawBuildings(1, night, now);
-    // estrada
-    ctx.fillStyle = mix("#3a4356", "#141a2a", night * 0.7);
+    // estrada (Asfalto Novo deixa tudo repintado)
+    const fresh = this.ups.has("asfalto");
+    ctx.fillStyle = mix(fresh ? "#2b3345" : "#3a4356", "#121625", night * 0.7);
     ctx.fillRect(0, gy, W, rh);
-    ctx.fillStyle = mix("#aab2c8", "#454f68", night * 0.7);
-    const dashY = gy + rh / 2;
-    for (let x = ((now * 20) % 34) - 34; x < W; x += 34) {
-      ctx.fillRect(x, dashY - 1, 16, 2.5);
+    if (fresh) {
+      // faixas de bordo brancas
+      ctx.fillStyle = mix("#e8ecf5", "#5a637a", night * 0.6);
+      ctx.fillRect(0, gy + 2, W, 1.6);
+      ctx.fillRect(0, gy + rh - 3.6, W, 1.6);
+      // centro amarelo duplo
+      ctx.fillStyle = mix("#ffd23f", "#6e5a1c", night * 0.55);
+      ctx.fillRect(0, gy + rh / 2 - 2.4, W, 1.6);
+      ctx.fillRect(0, gy + rh / 2 + 0.8, W, 1.6);
+      // bueiros
+      ctx.fillStyle = mix("#1c2230", "#0a0d16", night * 0.5);
+      for (let mx = 40; mx < W; mx += Math.max(120, W / 4)) {
+        ctx.beginPath();
+        ctx.ellipse(mx, gy + rh * 0.78, 6, 2.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = mix("#aab2c8", "#454f68", night * 0.7);
+      const dashY = gy + rh / 2;
+      for (let x = ((now * 20) % 34) - 34; x < W; x += 34) {
+        ctx.fillRect(x, dashY - 1, 16, 2.5);
+      }
     }
     // calçada
     ctx.fillStyle = mix("#c9c2b2", "#3a415a", night * 0.75);
     ctx.fillRect(0, gy - 3, W, 3);
 
     this.drawBuildings(0, night, now);
+
+    // semáforos inteligentes
+    if (this.ups.has("semaforo")) {
+      const xs = [W * 0.22, W * 0.55, W * 0.86];
+      for (let i = 0; i < xs.length; i++) {
+        const sx = xs[i];
+        const ph = Math.floor(now / 2.4 + i) % 3; // 0 verde, 1 amarelo, 2 vermelho
+        ctx.fillStyle = mix("#7d8598", "#2a3040", night * 0.6);
+        ctx.fillRect(sx - 1.5, gy - 30, 3, 27);
+        ctx.fillStyle = mix("#22283a", "#10131f", night * 0.4);
+        ctx.fillRect(sx - 5.5, gy - 50, 11, 21);
+        const lights: [string, number][] = [
+          ["#ff5d5d", gy - 45.5],
+          ["#ffd23f", gy - 39.5],
+          ["#4ee38d", gy - 33.5],
+        ];
+        const active = 2 - ph;
+        lights.forEach(([c, ly], li) => {
+          const on = li === active;
+          if (on && night > 0.15) {
+            const gg = ctx.createRadialGradient(sx, ly, 1, sx, ly, 12);
+            gg.addColorStop(0, "rgba(255,255,255,0.35)");
+            gg.addColorStop(1, "rgba(255,255,255,0)");
+            ctx.fillStyle = gg;
+            ctx.fillRect(sx - 12, ly - 12, 24, 24);
+          }
+          ctx.fillStyle = on ? c : mix(c, "#121625", 0.75);
+          ctx.beginPath();
+          ctx.arc(sx, ly, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    }
+
+    // árvores da calçada (Plano Diretor)
+    if (this.ups.has("plano")) {
+      for (const t of this.trees) {
+        const sway = Math.sin(now * 1.4 + t.p) * 1.6;
+        const ty = gy - 3;
+        ctx.fillStyle = mix("#7a5230", "#241a10", night * 0.5);
+        ctx.fillRect(t.x - 1.5, ty - 9, 3, 9);
+        ctx.fillStyle = mix("#2fae5f", "#0e3a22", night * 0.55);
+        ctx.beginPath();
+        ctx.arc(t.x + sway * 0.4, ty - 15, 6.5 * t.s, 0, Math.PI * 2);
+        ctx.arc(t.x - 4 + sway * 0.3, ty - 10.5, 5 * t.s, 0, Math.PI * 2);
+        ctx.arc(t.x + 4.5 + sway * 0.5, ty - 11, 5 * t.s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = mix("#5fd88c", "#1c5a38", night * 0.55);
+        ctx.beginPath();
+        ctx.arc(t.x - 1.5 + sway * 0.4, ty - 17, 3.2 * t.s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
 
     // carros
     const nCars = clamp(3 + Math.round(this.pop / 150), 3, this.cars.length);
@@ -461,7 +607,7 @@ export class CityRenderer {
       car.x += car.v * dir * dt;
       if (car.x > W + 30) car.x = -30;
       if (car.x < -30) car.x = W + 30;
-      const cy = gy + rh * (car.lane === 0 ? 0.26 : 0.66);
+      const cy = gy + rh * (car.lane === 0 ? 0.26 : 0.84);
       const cl = car.len;
       // ── pneus girando ──
       const wr = 3.6;
@@ -515,6 +661,101 @@ export class CityRenderer {
       }
     }
 
+    // VLT / Metrô Leve
+    if (this.ups.has("metro")) {
+      const ry = gy + rh * 0.56;
+      ctx.fillStyle = mix("#9aa3b8", "#3a4152", night * 0.6);
+      ctx.fillRect(0, ry + 1, W, 1.6);
+      ctx.fillRect(0, ry + 8, W, 1.6);
+      this.tramX += 62 * dt;
+      if (this.tramX > W + 190) this.tramX = -190;
+      const tx = this.tramX;
+      const tTop = ry - 11;
+      // rodas
+      for (const wx of [tx - 36, tx - 13, tx + 13, tx + 36]) {
+        ctx.fillStyle = "#14161f";
+        ctx.beginPath();
+        ctx.arc(wx, ry + 4.5, 3.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#c8ceda";
+        ctx.beginPath();
+        ctx.arc(wx, ry + 4.5, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // corpo
+      ctx.fillStyle = shade("#f4f7ff", -night * 0.4);
+      ctx.beginPath();
+      ctx.roundRect(tx - 48, tTop, 96, 14, 6);
+      ctx.fill();
+      ctx.fillStyle = shade("#2fc96f", -night * 0.35);
+      ctx.fillRect(tx - 48, tTop + 9, 96, 3);
+      // janelas
+      ctx.fillStyle = shade("#a8d8ff", -night * 0.55);
+      for (let wxi = 0; wxi < 6; wxi++) ctx.fillRect(tx - 41 + wxi * 14, tTop + 2.5, 9, 5);
+      // pantógrafo
+      ctx.strokeStyle = mix("#5a637a", "#2a3040", night * 0.5);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(tx + 8, tTop);
+      ctx.lineTo(tx + 14, tTop - 7);
+      ctx.lineTo(tx + 20, tTop);
+      ctx.stroke();
+      // farol à noite
+      if (night > 0.4) {
+        const hg = ctx.createRadialGradient(tx + 48, tTop + 8, 1, tx + 48, tTop + 8, 20);
+        hg.addColorStop(0, "rgba(255,240,170,0.7)");
+        hg.addColorStop(1, "rgba(255,240,170,0)");
+        ctx.fillStyle = hg;
+        ctx.fillRect(tx + 28, tTop - 12, 40, 40);
+      }
+    }
+
+    // drones de patrulha (IA Urbana)
+    if (this.ups.has("ia")) {
+      for (const d of this.drones) {
+        d.x += d.vx * dt;
+        if (d.x > W + 40) d.x = -40;
+        if (d.x < -40) d.x = W + 40;
+        const dy = d.y + Math.sin(now * 2 + d.ph) * 6;
+        if (night > 0.35) {
+          ctx.fillStyle = `rgba(120,240,255,${0.05 + night * 0.05})`;
+          ctx.beginPath();
+          ctx.moveTo(d.x - 3, dy + 3);
+          ctx.lineTo(d.x + 3, dy + 3);
+          ctx.lineTo(d.x + 11, gy - 4);
+          ctx.lineTo(d.x - 11, gy - 4);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.strokeStyle = "#39415a";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(d.x - 9, dy - 1);
+        ctx.lineTo(d.x + 9, dy - 1);
+        ctx.stroke();
+        ctx.fillStyle = "#232a3a";
+        ctx.beginPath();
+        ctx.roundRect(d.x - 6, dy - 3, 12, 5, 2);
+        ctx.fill();
+        // rotores girando
+        ctx.strokeStyle = "rgba(200,210,230,0.75)";
+        ctx.lineWidth = 1.2;
+        const ra = now * 26 + d.ph;
+        for (const rx of [-9, 9]) {
+          ctx.beginPath();
+          ctx.moveTo(d.x + rx - Math.cos(ra) * 5, dy - 2.5);
+          ctx.lineTo(d.x + rx + Math.cos(ra) * 5, dy - 2.5);
+          ctx.stroke();
+        }
+        // luz piscante
+        const red = Math.sin(now * 6 + d.ph) > 0;
+        ctx.fillStyle = red ? "#ff5d5d" : "#4ee38d";
+        ctx.beginPath();
+        ctx.arc(d.x, dy - 4.5, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     // brilho idle: a cada ~1,2s uma faísca num prédio aleatório
     this.tickAcc += dt;
     if (this.tickAcc > 1.2 && this.placed.length > 0) {
@@ -531,6 +772,41 @@ export class CityRenderer {
         size: 1.6 + Math.random() * 2,
         color: "#ffe08a",
       });
+    }
+
+    // emissores ambientes das melhorias (vapor do café, chaminés reformadas)
+    this.ambientAcc += dt;
+    if (this.ambientAcc > 0.45) {
+      this.ambientAcc = 0;
+      for (const b of this.placed) {
+        if (b.row !== 0) continue;
+        if (b.def.shape === "kiosk" && this.ups.has("cafe") && Math.random() < 0.55) {
+          this.addP({
+            kind: "dust",
+            x: b.x + b.w * 0.5,
+            y: gy - b.h - 5,
+            vx: 6 + Math.random() * 8,
+            vy: -16 - Math.random() * 10,
+            life: 0,
+            maxLife: 1.4,
+            size: 2 + Math.random() * 2.5,
+            color: "#ffffff",
+          });
+        }
+        if (b.def.shape === "house" && this.ups.has("turismo") && Math.random() < 0.6) {
+          this.addP({
+            kind: "dust",
+            x: b.x + b.w * 0.74,
+            y: gy - b.h * 1.24,
+            vx: 5 + Math.random() * 7,
+            vy: -14 - Math.random() * 10,
+            life: 0,
+            maxLife: 1.7,
+            size: 2.5 + Math.random() * 3,
+            color: "#e8e8f0",
+          });
+        }
+      }
     }
 
     this.updateParticles(dt);
@@ -565,17 +841,32 @@ export class CityRenderer {
     const { def } = b;
     const x = b.x;
     const w = b.w;
-    const h = b.h;
+    const hRaw = b.h;
+    // Plano Diretor: andar extra visível nos prédios médios e altos
+    const extra =
+      this.ups.has("plano") && (def.shape === "mid" || def.shape === "tower" || def.shape === "mega")
+        ? clamp(hRaw * 0.13, 8, 16)
+        : 0;
+    const h = hRaw + extra;
     const y = baseY - h;
     const body = shade(def.cor, -night * 0.45);
     const bodyDark = shade(def.cor, -(0.18 + night * 0.4));
     const r = mulberry(b.seed);
+    const up = (id: string) => this.ups.has(id);
 
     // sombra lateral
     ctx.fillStyle = bodyDark;
     ctx.fillRect(x + w * 0.82, y, w * 0.18, h);
     ctx.fillStyle = body;
     ctx.fillRect(x, y, w * 0.84, h);
+
+    // laje destacando o andar novo
+    if (extra > 0) {
+      ctx.fillStyle = bodyDark;
+      ctx.fillRect(x, y + extra - 2, w * 0.84, 2.4);
+      ctx.fillStyle = shade(def.cor, 0.16 - night * 0.45);
+      ctx.fillRect(x, y + extra + 0.6, w * 0.84, 1.4);
+    }
 
     // janelas
     const cols = Math.max(1, Math.floor(w / 12));
@@ -602,13 +893,68 @@ export class CityRenderer {
     ctx.fillStyle = bodyDark;
     switch (def.shape) {
       case "house": {
-        ctx.fillStyle = shade(def.cor2, -night * 0.4);
-        ctx.beginPath();
-        ctx.moveTo(x - 3, y);
-        ctx.lineTo(x + w / 2, y - h * 0.3);
-        ctx.lineTo(x + w + 3, y);
-        ctx.closePath();
-        ctx.fill();
+        if (up("turismo")) {
+          // ── estilo reformado: chaminé, paredes creme, telhas e bandeira ──
+          ctx.fillStyle = shade("#c9503c", -night * 0.4);
+          ctx.fillRect(x + w * 0.66, y - h * 0.3, w * 0.15, h * 0.22);
+          ctx.fillStyle = shade("#8f3325", -night * 0.4);
+          ctx.fillRect(x + w * 0.64, y - h * 0.32, w * 0.19, h * 0.05);
+          ctx.fillStyle = shade("#fff1d6", -night * 0.42);
+          ctx.fillRect(x, y, w * 0.84, hRaw);
+          ctx.fillStyle = shade("#e8d3ac", -(0.1 + night * 0.4));
+          for (let ly = y + 6; ly < baseY - 4; ly += 7) ctx.fillRect(x, ly, w * 0.84, 1.2);
+          // janelinhas emolduradas
+          for (const jx of [x + w * 0.1, x + w * 0.58]) {
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(jx - 1, y + 7, 10, 10);
+            ctx.fillStyle = night > 0.3 ? `rgba(255,217,138,${0.6 + 0.4 * Math.sin(now * 2 + jx)})` : "#9fd4ff";
+            ctx.fillRect(jx, y + 8, 8, 8);
+          }
+          // porta azul
+          ctx.fillStyle = shade("#3f7fd6", -night * 0.4);
+          ctx.fillRect(x + w * 0.36, baseY - 13, w * 0.22, 13);
+          // telhado de telhas vermelhas
+          ctx.fillStyle = shade("#e04343", -night * 0.4);
+          ctx.beginPath();
+          ctx.moveTo(x - 3, y);
+          ctx.lineTo(x + w / 2, y - h * 0.3);
+          ctx.lineTo(x + w + 3, y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = shade("#ff8a7a", -night * 0.5);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x + w * 0.13, y - h * 0.09);
+          ctx.lineTo(x + w * 0.87, y - h * 0.09);
+          ctx.moveTo(x + w * 0.28, y - h * 0.18);
+          ctx.lineTo(x + w * 0.72, y - h * 0.18);
+          ctx.stroke();
+          // bandeirinha tremulando
+          const fx = x + w / 2;
+          const fy = y - h * 0.3;
+          ctx.strokeStyle = "#5a4632";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(fx, fy);
+          ctx.lineTo(fx, fy - 11);
+          ctx.stroke();
+          const wave = Math.sin(now * 4 + b.seed) * 1.5;
+          ctx.fillStyle = "#4ee38d";
+          ctx.beginPath();
+          ctx.moveTo(fx, fy - 11);
+          ctx.lineTo(fx + 9, fy - 8.5 + wave);
+          ctx.lineTo(fx, fy - 6);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillStyle = shade(def.cor2, -night * 0.4);
+          ctx.beginPath();
+          ctx.moveTo(x - 3, y);
+          ctx.lineTo(x + w / 2, y - h * 0.3);
+          ctx.lineTo(x + w + 3, y);
+          ctx.closePath();
+          ctx.fill();
+        }
         break;
       }
       case "kiosk": {
@@ -671,6 +1017,154 @@ export class CityRenderer {
         }
         break;
       }
+    }
+
+    // ── overlays das melhorias ──────────────────────────────────────────
+    // ombrelone + mesinha da banca (Café da Prefeitura)
+    if (def.shape === "kiosk" && up("cafe")) {
+      const px = x + w + 7;
+      ctx.fillStyle = shade("#c9c2b2", -night * 0.4);
+      ctx.fillRect(px - 5, baseY - 7, 10, 2.4);
+      ctx.fillRect(px - 1, baseY - 5, 2, 5);
+      ctx.strokeStyle = "#5a4632";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px + 6, baseY);
+      ctx.lineTo(px + 6, baseY - 19);
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(px - 3, baseY - 16);
+      ctx.lineTo(px + 6, baseY - 24);
+      ctx.lineTo(px + 15, baseY - 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#e04343";
+      ctx.beginPath();
+      ctx.moveTo(px + 6, baseY - 24);
+      ctx.lineTo(px - 3, baseY - 16);
+      ctx.lineTo(px + 3, baseY - 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(px + 6, baseY - 24);
+      ctx.lineTo(px + 9, baseY - 16);
+      ctx.lineTo(px + 15, baseY - 16);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // toldos listrados (Marketing da Cidade)
+    if ((def.shape === "shop" || def.shape === "kiosk") && up("marketing")) {
+      const ay = def.shape === "shop" ? y + hRaw * 0.5 - 7 : y + 7;
+      const aw = w + 6;
+      const n = 6;
+      for (let i = 0; i < n; i++) {
+        ctx.fillStyle = i % 2 ? shade("#ffffff", -night * 0.45) : shade(def.cor, -(0.1 + night * 0.45));
+        ctx.fillRect(x - 3 + (aw / n) * i, ay, aw / n, 6);
+      }
+      ctx.fillStyle = "rgba(0,0,0,0.18)";
+      ctx.fillRect(x - 3, ay + 6, aw, 1.4);
+    }
+
+    // outdoor na lateral (Marketing da Cidade)
+    if (def.shape === "mid" && up("marketing")) {
+      const bx = x + w * 0.84;
+      ctx.fillStyle = bodyDark;
+      ctx.fillRect(bx, y + h * 0.16, 3, h * 0.12);
+      ctx.fillStyle = shade("#f4f7ff", -night * 0.35);
+      ctx.fillRect(bx, y + h * 0.05, w * 0.4, h * 0.15);
+      ctx.fillStyle = shade("#59c2ff", -night * 0.3);
+      ctx.fillRect(bx + 2, y + h * 0.075, w * 0.4 - 4, h * 0.04);
+      ctx.fillStyle = shade("#ffd23f", -night * 0.3);
+      ctx.fillRect(bx + 2, y + h * 0.135, w * 0.26, h * 0.035);
+    }
+
+    // letreiro neon piscando à noite (Marketing da Cidade)
+    if (up("marketing") && night > 0.3 && (def.shape === "shop" || def.shape === "mid" || def.shape === "kiosk")) {
+      const pulse = 0.55 + 0.45 * Math.sin(now * 4.5 + b.seed * 2);
+      const ny = def.shape === "mid" ? y - 13 : y - 9;
+      const nw = w * 0.6;
+      ctx.globalAlpha = night * pulse * 0.45;
+      ctx.fillStyle = shade(def.cor2, 0.2);
+      ctx.fillRect(x + w * 0.2 - 2, ny - 2, nw + 4, 9);
+      ctx.globalAlpha = night * pulse;
+      ctx.fillRect(x + w * 0.2, ny, nw, 5);
+      ctx.globalAlpha = 1;
+    }
+
+    // painéis solares nos telhados (Energia Solar)
+    if (up("solar")) {
+      if (def.shape === "house") {
+        const ang = Math.atan2(h * 0.3, w / 2 + 3);
+        ctx.save();
+        ctx.translate(x + w * 0.26, y - h * 0.155);
+        ctx.rotate(-ang);
+        ctx.fillStyle = shade("#16324f", -night * 0.3);
+        ctx.fillRect(-w * 0.14, -h * 0.055, w * 0.28, h * 0.055);
+        ctx.strokeStyle = "rgba(120,190,255,0.7)";
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(-w * 0.14, -h * 0.055, w * 0.28, h * 0.055);
+        ctx.beginPath();
+        ctx.moveTo(0, -h * 0.055);
+        ctx.lineTo(0, 0);
+        ctx.moveTo(-w * 0.14, -h * 0.028);
+        ctx.lineTo(w * 0.14, -h * 0.028);
+        ctx.stroke();
+        ctx.restore();
+      } else if (def.shape === "shop" || def.shape === "mid") {
+        const py = (def.shape === "mid" ? y - 8 : y - 4) - 3.4;
+        ctx.fillStyle = shade("#16324f", -night * 0.3);
+        ctx.fillRect(x + w * 0.42, py, w * 0.4, 3.4);
+        ctx.strokeStyle = "rgba(120,190,255,0.75)";
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        for (let px2 = x + w * 0.42 + 4; px2 < x + w * 0.8; px2 += 5) {
+          ctx.moveTo(px2, py);
+          ctx.lineTo(px2, py + 3.4);
+        }
+        ctx.stroke();
+      }
+    }
+
+    // ondas de sinal 5G pulsando (5G Municipal)
+    if (up("cincoG") && (def.shape === "tower" || def.shape === "mega")) {
+      const axX = x + w / 2;
+      const axY = y - 6 - (def.shape === "mega" ? 26 : 16);
+      ctx.strokeStyle = "#59f0ff";
+      ctx.lineWidth = 1.4;
+      for (let k = 0; k < 3; k++) {
+        const rr = (now * 0.55 + b.seed * 0.13 + k / 3) % 1;
+        ctx.globalAlpha = (1 - rr) * (0.35 + 0.65 * night);
+        ctx.beginPath();
+        ctx.arc(axX, axY, 4 + rr * 13, Math.PI * 1.08, Math.PI * 1.42);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(axX, axY, 4 + rr * 13, Math.PI * 1.58, Math.PI * 1.92);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // feixe holográfico da megatorre (IA Urbana)
+    if (up("ia") && def.shape === "mega") {
+      const pulse = 0.5 + 0.5 * Math.sin(now * 2.1 + b.seed);
+      const bg = ctx.createLinearGradient(0, y - 8, 0, y - 78);
+      bg.addColorStop(0, `rgba(90,240,255,${0.16 + pulse * 0.1})`);
+      bg.addColorStop(1, "rgba(90,240,255,0)");
+      ctx.fillStyle = bg;
+      ctx.fillRect(x + w * 0.18, y - 78, w * 0.64, 70);
+      for (let k = 0; k < 3; k++) {
+        const hy = y - 18 - k * 18 + Math.sin(now * 1.6 + k * 2 + b.seed) * 3;
+        ctx.save();
+        ctx.translate(x + w / 2, hy);
+        ctx.rotate(now * 1.2 + k);
+        ctx.globalAlpha = 0.5 * (0.5 + 0.5 * Math.sin(now * 3 + k * 1.7));
+        ctx.fillStyle = "#59f0ff";
+        ctx.fillRect(-3, -3, 6, 6);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
     }
   }
 
