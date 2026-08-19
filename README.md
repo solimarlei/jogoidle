@@ -1,0 +1,2 @@
+# jogoidle
+Solicity Jogo Idle
