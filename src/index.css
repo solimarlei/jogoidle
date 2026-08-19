@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Lilita One", "Nunito", sans-serif;
+  --font-body: "Nunito", sans-serif;
+
+  --color-night-950: #070d24;
+  --color-night-900: #0b1533;
+  --color-night-800: #122048;
+  --color-night-700: #1b2f66;
+  --color-night-600: #27408a;
+  --color-night-line: #2e4484;
+
+  --color-sun-300: #ffe08a;
+  --color-sun-400: #ffd23f;
+  --color-sun-500: #ffb703;
+  --color-sun-600: #f28c0f;
+
+  --color-coral-400: #ff7a5c;
+  --color-coral-500: #ff5d5d;
+  --color-coral-600: #e04343;
+
+  --color-grass-400: #4ee38d;
+  --color-grass-500: #2fc96f;
+  --color-grass-600: #1fa457;
+
+  --color-sky-pop: #59c2ff;
+
+  --animate-toast-in: toast-in 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  --animate-pop-in: pop-in 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  --animate-float-y: float-y 2.6s ease-in-out infinite;
+  --animate-pulse-soft: pulse-soft 1.6s ease-in-out infinite;
+  --animate-sheet-up: sheet-up 0.45s cubic-bezier(0.2, 1.2, 0.35, 1) both;
+  --animate-flash: flash-out 0.7s ease-out both;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes float-y {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.75;
+    transform: scale(1.04);
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes flash-out {
+  0% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes bump {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body {
+  font-family: var(--font-body);
+  background: #0b1533;
+  color: #f4f7ff;
+}
+
+.bump {
+  animation: bump 0.3s ease-out;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Botão "chunky" 3D do jogo */
+.btn-chunky {
+  position: relative;
+  transition:
+    transform 0.06s ease,
+    filter 0.12s ease;
+  will-change: transform;
+}
+.btn-chunky:active {
+  transform: translateY(3px);
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 10px);
+}
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 10px);
+}
