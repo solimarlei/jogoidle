@@ -462,8 +462,42 @@ export class CityRenderer {
       if (car.x > W + 30) car.x = -30;
       if (car.x < -30) car.x = W + 30;
       const cy = gy + rh * (car.lane === 0 ? 0.26 : 0.66);
-      ctx.fillStyle = shade(car.c, -night * 0.35);
       const cl = car.len;
+      // ── pneus girando ──
+      const wr = 3.6;
+      const wy = cy + 2.4;
+      const spin = (car.x / wr) * dir;
+      for (const wx of [car.x - cl * 0.3, car.x + cl * 0.3]) {
+        ctx.fillStyle = "#14161f";
+        ctx.beginPath();
+        ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#3a3f4e";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(wx, wy, wr - 1, 0, Math.PI * 2);
+        ctx.stroke();
+        // raios
+        ctx.save();
+        ctx.translate(wx, wy);
+        ctx.rotate(spin);
+        ctx.strokeStyle = "#9aa3b5";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-wr * 0.62, 0);
+        ctx.lineTo(wr * 0.62, 0);
+        ctx.moveTo(0, -wr * 0.62);
+        ctx.lineTo(0, wr * 0.62);
+        ctx.stroke();
+        ctx.restore();
+        // calota
+        ctx.fillStyle = "#c8ceda";
+        ctx.beginPath();
+        ctx.arc(wx, wy, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // carroceria
+      ctx.fillStyle = shade(car.c, -night * 0.35);
       ctx.beginPath();
       ctx.roundRect(car.x - cl / 2, cy - 5, cl, 8, 3);
       ctx.fill();
