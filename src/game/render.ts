@@ -1,4 +1,4 @@
-import { BUILDINGS, type BuildingDef } from "./data";
+import { BUILDINGS, DISTRICTS, tierIndexFor, type BuildingDef } from "./data";
 
 // ── util ─────────────────────────────────────────────────────────────────
 function mulberry(seed: number) {
@@ -36,7 +36,7 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 
 // ── partículas ───────────────────────────────────────────────────────────
 type Particle = {
-  kind: "coin" | "text" | "confetti" | "spark" | "dust" | "ripple" | "fw";
+  kind: "coin" | "text" | "confetti" | "spark" | "dust" | "ripple" | "fw" | "rain";
   x: number;
   y: number;
   vx: number;
@@ -59,9 +59,21 @@ interface Placed {
   row: number;
   seed: number;
   builtAt: number;
+  tierIdx: number;
 }
 
 const CYCLE = 140; // segundos para um dia completo
+
+// linhas de profundidade: cada distrito ocupa uma fileira
+const ROWS = [
+  { dy: 0, s: 1 },
+  { dy: 9, s: 0.8 },
+  { dy: 16, s: 0.63 },
+  { dy: 21.5, s: 0.5 },
+  { dy: 25.5, s: 0.4 },
+  { dy: 28.5, s: 0.32 },
+];
+const MAX_ROWS = 6;
 
 export class CityRenderer {
   private cv: HTMLCanvasElement;
@@ -81,6 +93,11 @@ export class CityRenderer {
   private shake = 0;
   private tickAcc = 0;
   private lastSnap = "";
+
+  // eventos temporários (festival, calor, tempestade...)
+  private event: string | null = null;
+  private eventAcc = 0;
+  private districtsN = 1;
 
   // ── efeitos visuais das melhorias ───────────────────────────────────
   private ups: Set<string> = new Set();
@@ -177,56 +194,56 @@ export class CityRenderer {
     return Math.max(24, this.H * 0.045);
   }
 
-  /** Redistribui prédios quando counts mudam */
-  setSnapshot(counts: number[], now: number) {
-    const key = counts.join(",") + "|" + this.W;
+  /** Redistribui prédios quando counts/níveis/distritos mudam */
+  setSnapshot(counts: number[], levels: number[], districts: number, now: number) {
+    const key = counts.join(",") + "|" + levels.join(",") + "|" + districts + "|" + this.W;
     if (key === this.lastSnap) return;
     const changedDefs = new Set<number>();
     const oldByKey = new Map<string, Placed>();
     for (const p of this.placed) oldByKey.set(p.def.id + ":" + p.row, p);
 
     this.lastSnap = key;
+    this.districtsN = districts;
     const u = clamp(this.W / 30, 9, 22);
-    const rows = [
-      { x: 6, y: this.groundY(), scale: 1 },
-      { x: 24, y: this.groundY() - 12, scale: 0.74 },
-    ];
+    const gy = this.groundY();
+    const rowX: number[] = [];
     const placed: Placed[] = [];
-    let row = 0;
 
     for (let di = 0; di < BUILDINGS.length; di++) {
       const c = counts[di] || 0;
       if (c <= 0) continue;
       const def = BUILDINGS[di];
-      const w = def.wu * u * rows[Math.min(row, 1)].scale;
-      if (rows[row].x + w > this.W - 6) {
-        row++;
-        if (row >= rows.length) break;
-      }
-      const rr = rows[row];
-      const wReal = def.wu * u * rr.scale;
-      if (rr.x + wReal > this.W - 6) break;
-      const grow = (Math.min(c, 30) / 30) * (def.hMax - def.hMin);
-      const h = (def.hMin + grow) * rr.scale;
+      const row = Math.min(def.zone - 1, MAX_ROWS - 1);
+      if (def.zone > districts || row >= districts) continue; // distrito bloqueado
+      const rr = ROWS[row];
+      if (rowX[row] === undefined) rowX[row] = 6 + row * 10;
+      const tierIdx = tierIndexFor(levels[di] || 1);
+      const tier = def.tiers[tierIdx] ?? def.tiers[0];
+      const wReal = tier.wu * u * rr.s;
+      if (rowX[row] + wReal > this.W - 6) continue; // sem espaço na fileira
+      const grow = (Math.min(c, 30) / 30) * (tier.hMax - tier.hMin);
+      const h = (tier.hMin + grow) * rr.s;
       const prev = oldByKey.get(def.id + ":" + row);
+      const tierChanged = !prev || prev.tierIdx !== tierIdx;
       placed.push({
         def,
         count: c,
-        x: rr.x,
+        x: rowX[row],
         w: wReal,
         h,
         row,
         seed: di * 131 + row * 17,
-        builtAt: prev && Math.abs(prev.h - h) < 2 ? prev.builtAt : now - (prev ? 1 : 0),
+        builtAt: tierChanged ? now : prev && Math.abs(prev.h - h) < 2 ? prev.builtAt : now - 1,
+        tierIdx,
       });
-      if (!prev) changedDefs.add(placed.length - 1);
-      rr.x += wReal + 3 + u * 0.25;
+      if (!prev || tierChanged) changedDefs.add(placed.length - 1);
+      rowX[row] += wReal + 3 + u * 0.25;
     }
     this.placed = placed;
-    // poeira nos prédios novos
+    // poeira nos prédios novos/evoluidos
     for (const idx of changedDefs) {
       const p = this.placed[idx];
-      if (p) this.dustBurst(p.x + p.w / 2, this.groundY());
+      if (p) this.dustBurst(p.x + p.w / 2, gy - ROWS[p.row].dy);
     }
   }
 
@@ -511,6 +528,9 @@ export class CityRenderer {
     ctx.fillStyle = mix("#1d7a48", "#0a2417", night * 0.8);
     ctx.fillRect(0, gy, W, H - gy);
 
+    // terrenos dos distritos ainda bloqueados
+    this.drawLots(this.districtsN, night);
+
     // prédios (linha de trás primeiro)
     this.drawBuildings(1, night, now);
     // estrada (Asfalto Novo deixa tudo repintado)
@@ -756,6 +776,63 @@ export class CityRenderer {
       }
     }
 
+    // visuais de eventos temporários
+    if (this.event) {
+      this.eventAcc += dt;
+      if (this.event === "festival" && this.eventAcc > 0.3) {
+        this.eventAcc = 0;
+        for (let i = 0; i < 3; i++)
+          this.addP({
+            kind: "confetti",
+            x: Math.random() * W,
+            y: -8,
+            vx: (Math.random() - 0.5) * 30,
+            vy: 30 + Math.random() * 40,
+            life: 0,
+            maxLife: 2.4,
+            size: 3 + Math.random() * 3,
+            color: ["#ff5d5d", "#ffd23f", "#4ee38d", "#59c2ff", "#f76fb1"][i % 5],
+            rot: Math.random() * 3,
+            vr: (Math.random() - 0.5) * 8,
+          });
+      } else if (this.event === "calor") {
+        ctx.fillStyle = "rgba(255,110,30,0.07)";
+        ctx.fillRect(0, 0, W, H);
+        if (this.eventAcc > 0.25) {
+          this.eventAcc = 0;
+          this.addP({
+            kind: "spark",
+            x: Math.random() * W,
+            y: gy,
+            vx: (Math.random() - 0.5) * 10,
+            vy: -40 - Math.random() * 30,
+            life: 0,
+            maxLife: 1.2,
+            size: 1.5 + Math.random() * 2,
+            color: "#ffb27a",
+          });
+        }
+      } else if (this.event === "tempestade") {
+        ctx.fillStyle = "rgba(8,16,44,0.2)";
+        ctx.fillRect(0, 0, W, H);
+        if (this.eventAcc > 0.035) {
+          this.eventAcc = 0;
+          for (let i = 0; i < 3; i++)
+            this.addP({
+              kind: "rain",
+              x: Math.random() * W,
+              y: -10,
+              vx: -40,
+              vy: 480 + Math.random() * 120,
+              life: 0,
+              maxLife: 0.8,
+              size: 1,
+              color: "#9fc8ff",
+            });
+        }
+      }
+    }
+
     // brilho idle: a cada ~1,2s uma faísca num prédio aleatório
     this.tickAcc += dt;
     if (this.tickAcc > 1.2 && this.placed.length > 0) {
@@ -779,8 +856,24 @@ export class CityRenderer {
     if (this.ambientAcc > 0.45) {
       this.ambientAcc = 0;
       for (const b of this.placed) {
+        const tshape = (b.def.tiers[b.tierIdx] ?? b.def.tiers[0]).shape;
+        // fumaça industrial
+        if (b.def.cat === "industrial" && Math.random() < 0.5) {
+          const chX = b.x + b.w * 0.2;
+          this.addP({
+            kind: "dust",
+            x: chX,
+            y: gy - ROWS[b.row].dy - b.h - 12,
+            vx: 6 + Math.random() * 9,
+            vy: -14 - Math.random() * 12,
+            life: 0,
+            maxLife: 1.8,
+            size: 3 + Math.random() * 3.5,
+            color: "#c8ceda",
+          });
+        }
         if (b.row !== 0) continue;
-        if (b.def.shape === "kiosk" && this.ups.has("cafe") && Math.random() < 0.55) {
+        if (tshape === "kiosk" && this.ups.has("cafe") && Math.random() < 0.55) {
           this.addP({
             kind: "dust",
             x: b.x + b.w * 0.5,
@@ -793,7 +886,7 @@ export class CityRenderer {
             color: "#ffffff",
           });
         }
-        if (b.def.shape === "house" && this.ups.has("turismo") && Math.random() < 0.6) {
+        if (tshape === "house" && this.ups.has("turismo") && Math.random() < 0.6) {
           this.addP({
             kind: "dust",
             x: b.x + b.w * 0.74,
@@ -838,7 +931,9 @@ export class CityRenderer {
 
   private drawOne(b: Placed, baseY: number, night: number, now: number) {
     const { ctx } = this;
-    const { def } = b;
+    // estágio visual atual do prédio (forma + cores do tier)
+    const tierNow = b.def.tiers[b.tierIdx] ?? b.def.tiers[0];
+    const def = { ...b.def, shape: tierNow.shape, cor: tierNow.cor, cor2: tierNow.cor2 };
     const x = b.x;
     const w = b.w;
     const hRaw = b.h;
@@ -1127,6 +1222,32 @@ export class CityRenderer {
       }
     }
 
+    // chaminé com fumaça animada (indústrias)
+    if (b.def.cat === "industrial") {
+      const chX = x + w * 0.16;
+      const chW = Math.max(4, w * 0.1);
+      const chH = 9 + (def.shape === "mega" ? 13 : def.shape === "mid" ? 8 : 4);
+      ctx.fillStyle = bodyDark;
+      ctx.fillRect(chX, y - chH, chW, chH + 1);
+      ctx.fillStyle = shade("#8d99ae", -night * 0.4);
+      ctx.fillRect(chX - 1, y - chH - 2, chW + 2, 2.4);
+      for (let k = 0; k < 3; k++) {
+        const st = (now * 0.3 + k / 3 + b.seed * 0.13) % 1;
+        ctx.globalAlpha = (1 - st) * 0.38;
+        ctx.fillStyle = "#d8dce6";
+        ctx.beginPath();
+        ctx.arc(
+          chX + chW / 2 + st * 9 + Math.sin(now * 1.3 + k * 2) * 2,
+          y - chH - 5 - st * 17,
+          2.4 + st * 4.6,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
     // ondas de sinal 5G pulsando (5G Municipal)
     if (up("cincoG") && (def.shape === "tower" || def.shape === "mega")) {
       const axX = x + w / 2;
@@ -1165,6 +1286,68 @@ export class CityRenderer {
         ctx.restore();
       }
       ctx.globalAlpha = 1;
+    }
+  }
+
+  /** Evento temporário ativo (festival | calor | tempestade | null) */
+  setEvent(ev: string | null) {
+    this.event = ev;
+    this.eventAcc = 0;
+  }
+
+  /** Terrenos bloqueados dos próximos distritos */
+  private drawLots(districts: number, night: number) {
+    const { ctx, W } = this;
+    const gy = this.groundY();
+    for (let d = districts + 1; d <= DISTRICTS.length; d++) {
+      const row = ROWS[d - 1];
+      if (!row) continue;
+      const y = gy - row.dy;
+      const x0 = 6 + (d - 1) * 10;
+      // terreno baldio
+      ctx.fillStyle = mix("#17593a", "#08201a", night * 0.8);
+      ctx.fillRect(x0, y - 2, W - x0 - 4, 2.5);
+      // cerca
+      ctx.strokeStyle = mix("#8a6f4d", "#3a2f20", night * 0.6);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let fx = x0 + 8; fx < W - 14; fx += 24) {
+        ctx.moveTo(fx, y - 2);
+        ctx.lineTo(fx, y - 10);
+      }
+      ctx.moveTo(x0 + 4, y - 7.5);
+      ctx.lineTo(W - 12, y - 7.5);
+      ctx.stroke();
+      // placa
+      const sx = x0 + 26;
+      const sy = y - 30;
+      ctx.fillStyle = "rgba(12,20,48,0.88)";
+      ctx.strokeStyle = "#ffd23f";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(sx, sy, 86, 20, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillRect(sx + 40, sy + 20, 3, 8);
+      // cadeado
+      ctx.strokeStyle = "#ffd23f";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(sx + 12, sy + 9, 3, Math.PI, 0);
+      ctx.stroke();
+      ctx.fillStyle = "#ffd23f";
+      ctx.fillRect(sx + 8, sy + 9, 8, 6.5);
+      ctx.fillStyle = "#0c1430";
+      ctx.fillRect(sx + 11, sy + 11, 2, 3);
+      // texto
+      const dd = DISTRICTS[d - 1];
+      ctx.textAlign = "left";
+      ctx.font = '8px "Lilita One", sans-serif';
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(dd.nome, sx + 21, sy + 9);
+      ctx.font = '7px "Nunito", sans-serif';
+      ctx.fillStyle = "#ffd23f";
+      ctx.fillText("Nível " + dd.levelReq + " + §", sx + 21, sy + 17);
     }
   }
 
@@ -1272,6 +1455,18 @@ export class CityRenderer {
             ctx.fillStyle = p.color;
             ctx.fillRect(p.x - 1.5, p.y - 4, 3, 8);
           }
+          break;
+        }
+        case "rain": {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          ctx.globalAlpha = 0.4 * (1 - t);
+          ctx.strokeStyle = "#9fc8ff";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x + 2, p.y - 8);
+          ctx.stroke();
           break;
         }
       }

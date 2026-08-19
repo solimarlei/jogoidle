@@ -3,646 +3,933 @@ import { useGame } from "./game/useGame";
 import {
   ACHIEVEMENTS,
   BUILDINGS,
+  CAT_LABEL,
+  DISTRICTS,
+  MISSIONS,
+  SVC_LABEL,
+  TIER_LEVELS,
   UPGRADES,
   cityNameFor,
   levelXpNeed,
+  tierIndexFor,
+  type Category,
 } from "./game/data";
-import { fmt, fmtDuration, money as fmtMoney } from "./game/format";
-import { sfx } from "./game/audio";
+import { fmt, fmtDuration, money } from "./game/format";
 import {
   BuildingIcon,
+  IconArrowUp,
   IconBolt,
+  IconBuild,
+  IconCheck,
   IconChevron,
   IconClock,
   IconClose,
   IconCoin,
+  IconFace,
   IconGear,
+  IconLock,
+  IconMap,
   IconPeople,
   IconRestart,
   IconSound,
+  IconStar,
   IconTap,
+  IconTarget,
   IconTrophy,
 } from "./components/icons";
 
-type Tab = "predios" | "melhorias" | "cidade";
+type Tab = "predios" | "melhorias" | "cidade" | "missoes";
 type BuyMode = 1 | 10 | -1;
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const g = useGame(canvasRef);
+  const [tab, setTab] = useState<Tab>("predios");
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [buyMode, setBuyMode] = useState<BuyMode>(1);
+  const [catFilter, setCatFilter] = useState<"todos" | Category>("todos");
+  const [resetArm, setResetArm] = useState(false);
 
-  const onCanvasTap = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (g.screen !== "game") return;
+  const s = g.stRef.current;
+  const pop = g.population();
+  const hap = g.happiness();
+  const ips = g.incomePerSec();
+  const ev = g.getEvent();
+  const mission = g.currentMission();
+  const snap = g.makeSnap();
+  const xpNeed = levelXpNeed(s.level);
+
+  const mood = hap >= 75 ? "happy" : hap >= 45 ? "ok" : "sad";
+
+  // lista de prédios: disponíveis + até 3 bloqueados como teaser
+  const buildingRows = useMemo(() => {
+    const avail: number[] = [];
+    const locked: number[] = [];
+    for (let i = 0; i < BUILDINGS.length; i++) {
+      if (g.isAvailable(i)) avail.push(i);
+      else locked.push(i);
+    }
+    const shown = catFilter === "todos" ? locked : locked.filter((i) => BUILDINGS[i].cat === catFilter);
+    return [...avail, ...shown.slice(0, 3)];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catFilter, s.districts, s.level, pop, panelOpen]);
+
+  const visibleRows =
+    catFilter === "todos" ? buildingRows : buildingRows.filter((i) => BUILDINGS[i].cat === catFilter || !g.isAvailable(i));
+
+  const missionReady = mission ? mission.test(snap) : false;
+  const anyNew = BUILDINGS.some((_, i) => g.isNew(i));
+
+  const onCanvasTap = (e: React.PointerEvent) => {
+    if (e.target !== canvasRef.current) return;
     g.tapCity(e.clientX, e.clientY);
   };
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-night-900 font-body" onContextMenu={(e) => e.preventDefault()}>
-      <canvas ref={canvasRef} className="fixed inset-0 touch-none" onPointerDown={onCanvasTap} />
-      {g.screen === "title" ? <TitleScreen g={g} /> : <GameUI g={g} />}
+    <div className="fixed inset-0 overflow-hidden bg-night-900 font-body" onPointerDown={onCanvasTap}>
+      <canvas ref={canvasRef} className="absolute inset-0" />
+
+      {/* ── TELA DE TÍTULO ─────────────────────────────────────────── */}
+      {g.screen === "title" && (
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-between bg-gradient-to-b from-night-950/80 via-night-900/40 to-night-950/90 px-6 pb-10 safe-top">
+          <div className="mt-10 flex flex-col items-center">
+            <div className="animate-float-y flex items-end gap-1.5">
+              {[26, 44, 62, 48, 32].map((h, i) => (
+                <div
+                  key={i}
+                  className="rounded-t-md border-2 border-night-600 bg-night-800"
+                  style={{ width: 22, height: h, boxShadow: "inset 0 -10px 0 rgba(255,210,63,0.12)" }}
+                >
+                  <div className="mt-2 flex justify-center gap-1">
+                    {[0, 1].map((k) => (
+                      <div key={k} className="h-1.5 w-1.5 rounded-[2px] bg-sun-400/80" />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <h1
+              className="mt-4 text-center font-display text-[64px] leading-none tracking-wide text-sun-400"
+              style={{ textShadow: "0 4px 0 #b45309, 0 9px 0 rgba(7,13,36,0.9), 0 14px 28px rgba(0,0,0,0.6)" }}
+            >
+              SOLICITY
+            </h1>
+            <p className="mt-3 rounded-full border border-night-600 bg-night-900/80 px-4 py-1.5 text-[13px] font-bold tracking-wide text-sky-200/90">
+              Construa. Evolua. Vire uma megacidade.
+            </p>
+          </div>
+
+          <div className="flex w-full max-w-sm flex-col gap-3">
+            <button
+              onClick={g.start}
+              className="btn-chunky rounded-2xl bg-gradient-to-b from-sun-400 to-sun-600 py-4 font-display text-2xl tracking-wide text-night-950"
+              style={{ boxShadow: "0 5px 0 #92400e, 0 10px 24px rgba(242,140,15,0.4)" }}
+            >
+              {g.hasSave ? "CONTINUAR" : "COMEÇAR"}
+            </button>
+            <button
+              onClick={() => g.setShowHelp(true)}
+              className="btn-chunky rounded-2xl border-2 border-night-600 bg-night-800/90 py-3 font-display text-lg tracking-wide text-sky-200"
+              style={{ boxShadow: "0 4px 0 #0b1533" }}
+            >
+              COMO JOGAR
+            </button>
+            {g.hasSave && (
+              <p className="text-center text-[12px] font-semibold text-sky-200/60">
+                Progresso salvo • {fmt(s.totalEarned)} ganhos no total
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── HUD ─────────────────────────────────────────────────────── */}
+      {g.screen === "game" && (
+        <>
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 safe-top">
+            <div className="mx-auto flex max-w-md items-start justify-between gap-2 px-3">
+              <div className="pointer-events-auto flex-1">
+                <div
+                  className="flex items-center gap-2 rounded-2xl border-2 border-night-600 bg-night-900/90 px-3 py-2"
+                  style={{ boxShadow: "0 4px 0 rgba(7,13,36,0.8)" }}
+                >
+                  <IconCoin className="h-7 w-7 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="truncate font-display text-[22px] leading-6 text-sun-300">{money(s.money)}</div>
+                    <div className="flex items-center gap-1 text-[11px] font-bold text-grass-400">
+                      <IconBolt className="h-3 w-3" />+{money(ips)}/s
+                      <span className="text-sky-200/50">• toque +{money(g.tapValue() * g.comboMult())}</span>
+                    </div>
+                  </div>
+                </div>
+                {/* nível + xp */}
+                <div className="mt-1.5 rounded-xl border border-night-600 bg-night-900/85 px-2.5 py-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-extrabold">
+                    <span className="font-display text-[13px] tracking-wide text-sky-200">
+                      Nv {s.level} • {cityNameFor(s.level)}
+                    </span>
+                    <span className="text-sky-200/60">
+                      {fmt(s.xp)}/{fmt(xpNeed)} XP
+                    </span>
+                  </div>
+                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-night-950">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-sky-pop to-grass-400 transition-all duration-300"
+                      style={{ width: `${Math.min(100, (s.xp / xpNeed) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+                <button
+                  onClick={() => g.setSettings(true)}
+                  className="btn-chunky rounded-xl border-2 border-night-600 bg-night-900/90 p-2 text-sky-200"
+                  style={{ boxShadow: "0 3px 0 rgba(7,13,36,0.8)" }}
+                  aria-label="Configurações"
+                >
+                  <IconGear className="h-5 w-5" />
+                </button>
+                <div className="flex items-center gap-1 rounded-xl border border-night-600 bg-night-900/85 px-2 py-1">
+                  <IconPeople className="h-3.5 w-3.5 text-sky-pop" />
+                  <span className="text-[11px] font-extrabold text-sky-100">{fmt(pop)}</span>
+                </div>
+                <div className="flex items-center gap-1 rounded-xl border border-night-600 bg-night-900/85 px-2 py-1">
+                  <IconFace mood={mood} className="h-4 w-4" />
+                  <span className="text-[11px] font-extrabold text-sun-300">{hap}%</span>
+                </div>
+                {s.stars > 0 && (
+                  <div className="flex items-center gap-1 rounded-xl border border-sun-500/60 bg-night-900/85 px-2 py-1">
+                    <IconStar className="h-3.5 w-3.5 text-sun-400" />
+                    <span className="text-[11px] font-extrabold text-sun-300">{s.stars}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* evento ativo */}
+            {ev && (
+              <div className="mx-auto mt-2 flex max-w-md justify-center px-3">
+                <div className="animate-pop-in flex items-center gap-2 rounded-full border-2 border-sun-500/70 bg-night-900/92 px-4 py-1.5">
+                  <IconClock className="h-4 w-4 text-sun-400" />
+                  <span className="font-display text-[13px] tracking-wide text-sun-300">{ev.def.nome}</span>
+                  <span className="text-[11px] font-bold text-sky-200/70">
+                    {ev.def.desc} • {Math.max(0, Math.ceil((ev.endsAt - performance.now()) / 1000))}s
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* combo */}
+            {s.combo > 1 && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-[46vh] flex justify-center">
+                <div key={s.combo} className="bump rounded-full bg-coral-500/90 px-3 py-1 font-display text-[13px] tracking-wider text-white" style={{ boxShadow: "0 3px 0 rgba(7,13,36,0.6)" }}>
+                  COMBO ×{(1 + s.combo * 0.05).toFixed(2).replace(".", ",")}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ── PAINEL INFERIOR ─────────────────────────────────────── */}
+          <div className="absolute inset-x-0 bottom-0 z-30">
+            <div className="mx-auto max-w-md px-2 safe-bottom">
+              {/* alça */}
+              <button
+                onClick={() => setPanelOpen((v) => !v)}
+                className="mx-auto mb-1 flex items-center gap-2 rounded-full border-2 border-night-600 bg-night-800 px-5 py-1 text-sky-200"
+                style={{ boxShadow: "0 3px 0 rgba(7,13,36,0.8)" }}
+              >
+                <IconChevron up={panelOpen} className="h-4 w-4" />
+                <span className="font-display text-[12px] tracking-wider">{panelOpen ? "RECOLHER" : "CONSTRUIR"}</span>
+              </button>
+
+              <div
+                className={`overflow-hidden rounded-t-3xl border-2 border-b-0 border-night-600 bg-night-900/95 backdrop-blur-sm transition-all duration-300 ${panelOpen ? "max-h-[46vh]" : "max-h-0 border-transparent"}`}
+                style={{ boxShadow: "0 -6px 24px rgba(7,13,36,0.7)" }}
+              >
+                {/* abas */}
+                <div className="flex gap-1 border-b border-night-700 px-2 pt-2">
+                  {(
+                    [
+                      ["predios", "PRÉDIOS", <IconBuild key="a" className="h-4 w-4" />],
+                      ["melhorias", "MELHORIAS", <IconBolt key="b" className="h-4 w-4" />],
+                      ["cidade", "CIDADE", <IconMap key="c" className="h-4 w-4" />],
+                      ["missoes", "MISSÕES", <IconTarget key="d" className="h-4 w-4" />],
+                    ] as [Tab, string, React.ReactNode][]
+                  ).map(([t, label, ic]) => (
+                    <button
+                      key={t}
+                      onClick={() => setTab(t)}
+                      className={`relative flex flex-1 flex-col items-center gap-0.5 rounded-t-xl px-1 py-1.5 font-display text-[11px] tracking-wide transition-colors ${
+                        tab === t ? "bg-night-700 text-sun-300" : "text-sky-200/60"
+                      }`}
+                    >
+                      {ic}
+                      {label}
+                      {t === "missoes" && missionReady && <span className="absolute right-2 top-1 h-2 w-2 animate-pulse-soft rounded-full bg-grass-400" />}
+                      {t === "predios" && anyNew && <span className="absolute right-2 top-1 h-2 w-2 animate-pulse-soft rounded-full bg-sun-400" />}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="no-scrollbar max-h-[38vh] overflow-y-auto p-2.5">
+                  {tab === "predios" && (
+                    <BuildingsTab
+                      g={g}
+                      buyMode={buyMode}
+                      setBuyMode={setBuyMode}
+                      catFilter={catFilter}
+                      setCatFilter={setCatFilter}
+                      rows={visibleRows}
+                    />
+                  )}
+                  {tab === "melhorias" && <UpgradesTab g={g} />}
+                  {tab === "cidade" && (
+                    <CityTab g={g} snap={snap} hap={hap} mood={mood} resetArm={resetArm} setResetArm={setResetArm} />
+                  )}
+                  {tab === "missoes" && <MissionsTab g={g} snap={snap} missionReady={missionReady} />}
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── TOASTS ──────────────────────────────────────────────────── */}
+      <div className="pointer-events-none absolute inset-x-0 top-[18vh] z-40 flex flex-col items-center gap-2 px-4">
+        {g.toasts.map((t) => (
+          <div
+            key={t.id}
+            className="animate-toast-in flex items-center gap-2.5 rounded-2xl border-2 px-4 py-2"
+            style={{
+              borderColor: t.kind === "level" ? "#ffd23f" : t.kind === "achieve" ? "#4ee38d" : t.kind === "event" ? "#59c2ff" : "#2e4484",
+              background: "rgba(11,21,51,0.94)",
+              boxShadow: "0 6px 20px rgba(7,13,36,0.8)",
+            }}
+          >
+            {t.kind === "level" ? (
+              <IconStar className="h-5 w-5 shrink-0 text-sun-400" />
+            ) : t.kind === "achieve" || t.kind === "mission" ? (
+              <IconTrophy className="h-5 w-5 shrink-0 text-grass-400" />
+            ) : t.kind === "event" ? (
+              <IconClock className="h-5 w-5 shrink-0 text-sky-pop" />
+            ) : (
+              <IconCoin className="h-5 w-5 shrink-0" />
+            )}
+            <div>
+              <div className="font-display text-[14px] leading-4 tracking-wide text-sun-300">{t.title}</div>
+              <div className="text-[11px] font-semibold text-sky-200/80">{t.sub}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* ── MODAL OFFLINE ───────────────────────────────────────────── */}
+      {g.offline && (
+        <Modal onClose={g.collectOffline}>
+          <div className="flex flex-col items-center text-center">
+            <IconClock className="h-12 w-12 text-sky-pop" />
+            <h2 className="mt-2 font-display text-2xl tracking-wide text-sun-300">BEM-VINDO DE VOLTA!</h2>
+            <p className="mt-1 text-[13px] font-semibold text-sky-200/70">
+              Sua cidade trabalhou por {fmtDuration(g.offline.secs)}
+            </p>
+            <div className="mt-4 w-full rounded-2xl border-2 border-night-600 bg-night-950/80 px-4 py-3">
+              <div className="text-[11px] font-bold uppercase tracking-widest text-sky-200/50">Impostos coletados</div>
+              <div className="mt-1 flex items-center justify-center gap-2 font-display text-3xl text-sun-300">
+                <IconCoin className="h-7 w-7" />
+                {money(g.offline.amount)}
+              </div>
+            </div>
+            <button
+              onClick={g.collectOffline}
+              className="btn-chunky mt-4 w-full rounded-2xl bg-gradient-to-b from-grass-400 to-grass-600 py-3 font-display text-lg tracking-wide text-night-950"
+              style={{ boxShadow: "0 4px 0 #14532d" }}
+            >
+              COLETAR
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {/* ── MODAL AJUDA ─────────────────────────────────────────────── */}
+      {g.showHelp && (
+        <Modal onClose={() => g.setShowHelp(false)}>
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-xl tracking-wide text-sun-300">COMO JOGAR</h2>
+            <button onClick={() => g.setShowHelp(false)} className="text-sky-200/70">
+              <IconClose className="h-5 w-5" />
+            </button>
+          </div>
+          <div className="mt-3 flex flex-col gap-2.5 text-[13px] font-semibold text-sky-100/90">
+            <HelpRow ic={<IconTap className="h-5 w-5 text-sun-400" />} txt="Toque no céu para coletar impostos. Toques rápidos geram COMBO (até ×2)." />
+            <HelpRow ic={<IconBuild className="h-5 w-5 text-sky-pop" />} txt="Compre prédios: eles geram § por segundo sozinhos. Use ×1, ×10 ou MÁX." />
+            <HelpRow ic={<IconArrowUp className="h-5 w-5 text-grass-400" />} txt="Melhore o nível de cada prédio: renda sobe e o visual evolui — casinha vira arranha-céu!" />
+            <HelpRow ic={<IconMap className="h-5 w-5 text-coral-400" />} txt="Desbloqueie distritos na aba CIDADE para expandir o mapa e liberar construções." />
+            <HelpRow ic={<IconFace mood="happy" className="h-5 w-5" />} txt="Felicidade vem de escolas, saúde, lazer e segurança. Cidade feliz paga mais impostos." />
+            <HelpRow ic={<IconStar className="h-5 w-5 text-sun-400" />} txt="No Renascimento você recomeça em troca de Estrelas: +10% de renda permanente cada." />
+          </div>
+        </Modal>
+      )}
+
+      {/* ── MODAL CONFIG ────────────────────────────────────────────── */}
+      {g.settings && (
+        <Modal onClose={() => g.setSettings(false)}>
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-xl tracking-wide text-sun-300">CONFIGURAÇÕES</h2>
+            <button onClick={() => g.setSettings(false)} className="text-sky-200/70">
+              <IconClose className="h-5 w-5" />
+            </button>
+          </div>
+          <div className="mt-4 flex flex-col gap-2.5">
+            <button
+              onClick={g.toggleMute}
+              className="btn-chunky flex items-center justify-between rounded-xl border-2 border-night-600 bg-night-800 px-4 py-3"
+              style={{ boxShadow: "0 3px 0 rgba(7,13,36,0.8)" }}
+            >
+              <span className="font-display text-[14px] tracking-wide text-sky-100">SOM</span>
+              <span className="flex items-center gap-2 text-[12px] font-bold text-sky-200/70">
+                {s.muted ? "MUDO" : "LIGADO"}
+                <IconSound off={s.muted} className="h-5 w-5 text-sun-400" />
+              </span>
+            </button>
+            <button
+              onClick={() => g.setShowHelp(true)}
+              className="btn-chunky flex items-center justify-between rounded-xl border-2 border-night-600 bg-night-800 px-4 py-3"
+              style={{ boxShadow: "0 3px 0 rgba(7,13,36,0.8)" }}
+            >
+              <span className="font-display text-[14px] tracking-wide text-sky-100">COMO JOGAR</span>
+              <IconTap className="h-5 w-5 text-sky-pop" />
+            </button>
+            <button
+              onClick={() => {
+                if (!resetArm) {
+                  setResetArm(true);
+                  window.setTimeout(() => setResetArm(false), 2500);
+                } else {
+                  g.resetGame();
+                  setResetArm(false);
+                }
+              }}
+              className={`btn-chunky flex items-center justify-between rounded-xl border-2 px-4 py-3 ${
+                resetArm ? "border-coral-500 bg-coral-600/40" : "border-night-600 bg-night-800"
+              }`}
+              style={{ boxShadow: "0 3px 0 rgba(7,13,36,0.8)" }}
+            >
+              <span className="font-display text-[14px] tracking-wide text-sky-100">
+                {resetArm ? "TOQUE DE NOVO PARA CONFIRMAR" : "REINICIAR CIDADE"}
+              </span>
+              <IconRestart className="h-5 w-5 text-coral-400" />
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+// ── subcomponentes ───────────────────────────────────────────────────────
+
+function Modal({ children, onClose }: { children: React.ReactNode; onClose?: () => void }) {
+  return (
+    <div className="absolute inset-0 z-50 flex items-end justify-center bg-night-950/70 sm:items-center" onPointerDown={(e) => e.stopPropagation()}>
+      <div
+        className="animate-sheet-up w-full max-w-md rounded-t-3xl border-2 border-night-600 bg-night-900 p-5 pb-8 sm:rounded-3xl sm:pb-5"
+        style={{ boxShadow: "0 -8px 40px rgba(7,13,36,0.9)" }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {children}
+      </div>
+      {onClose && <span className="hidden">{""}</span>}
+    </div>
+  );
+}
+
+function HelpRow({ ic, txt }: { ic: React.ReactNode; txt: string }) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-night-700 bg-night-800/60 px-3 py-2.5">
+      <span className="mt-0.5 shrink-0">{ic}</span>
+      <span>{txt}</span>
     </div>
   );
 }
 
 type G = ReturnType<typeof useGame>;
 
-// ── Tela inicial ─────────────────────────────────────────────────────────
-function TitleScreen({ g }: { g: G }) {
-  const [guide, setGuide] = useState(false);
-  const skyline = useMemo(() => {
-    const boxes: { x: number; w: number; h: number; c: string }[] = [];
-    const colors = ["#1b2f66", "#27408a", "#122048"];
-    for (let i = 0; i < 14; i++) {
-      const w = 26 + ((i * 37) % 30);
-      boxes.push({
-        x: i * 30 - 8,
-        w,
-        h: 46 + ((i * 53) % 88),
-        c: colors[i % 3],
-      });
-    }
-    return boxes;
-  }, []);
-
+function BuildingsTab({
+  g,
+  buyMode,
+  setBuyMode,
+  catFilter,
+  setCatFilter,
+  rows,
+}: {
+  g: G;
+  buyMode: BuyMode;
+  setBuyMode: (m: BuyMode) => void;
+  catFilter: "todos" | Category;
+  setCatFilter: (c: "todos" | Category) => void;
+  rows: number[];
+}) {
+  const s = g.stRef.current;
+  const cats: ("todos" | Category)[] = ["todos", "residencial", "comercio", "escritorio", "industrial", "servicos"];
   return (
-    <div className="fixed inset-0 z-40 flex flex-col items-center overflow-hidden">
-      {/* céu do título */}
-      <div
-        className="absolute inset-0"
-        style={{ background: "linear-gradient(180deg,#070d24 0%,#1b2f66 42%,#7a3b6e 66%,#ff7b4f 82%,#ffc46b 100%)" }}
-      />
-      <div className="absolute left-[16%] top-[13%] h-16 w-16 rounded-full bg-sun-300 shadow-[0_0_70px_28px_rgba(255,210,63,0.55)]" />
-      {[0, 1, 2].map((i) => (
-        <div
-          key={i}
-          className="absolute rounded-full bg-white/25 animate-float-y"
-          style={{
-            width: 90 + i * 30,
-            height: 22 + i * 4,
-            left: `${12 + i * 30}%`,
-            top: `${9 + i * 7}%`,
-            animationDelay: `${i * 0.7}s`,
-            filter: "blur(2px)",
-          }}
-        />
-      ))}
-      {/* skyline */}
-      <svg viewBox="0 0 400 160" preserveAspectRatio="xMidYMax slice" className="absolute bottom-0 h-[38%] w-full">
-        {skyline.map((b, i) => (
-          <g key={i}>
-            <rect x={b.x} y={160 - b.h} width={b.w} height={b.h} fill={b.c} />
-            {Array.from({ length: Math.floor(b.h / 16) }).map((_, r) => (
-              <rect
-                key={r}
-                x={b.x + 5 + ((r * 7) % (b.w - 12))}
-                y={160 - b.h + 7 + r * 15}
-                width={4}
-                height={5}
-                fill={r % 2 ? "#ffd23f" : "#ffe08a"}
-                opacity={0.85}
-              />
-            ))}
-          </g>
+    <div className="flex flex-col gap-2">
+      {/* modo de compra */}
+      <div className="flex items-center gap-1.5">
+        {([1, 10, -1] as BuyMode[]).map((m) => (
+          <button
+            key={m}
+            onClick={() => setBuyMode(m)}
+            className={`btn-chunky rounded-lg px-3 py-1 font-display text-[12px] tracking-wide ${
+              buyMode === m ? "bg-sun-400 text-night-950" : "border border-night-600 bg-night-800 text-sky-200/70"
+            }`}
+            style={buyMode === m ? { boxShadow: "0 2px 0 #92400e" } : undefined}
+          >
+            {m === -1 ? "MÁX" : `×${m}`}
+          </button>
         ))}
-        <rect x="0" y="152" width="400" height="8" fill="#0b1533" />
-      </svg>
-
-      <div className="relative z-10 flex h-full w-full max-w-md flex-col items-center justify-between px-6 pb-10 safe-top">
-        <button
-          onClick={() => {
-            sfx.unlock();
-            g.toggleMute();
-          }}
-          className="btn-chunky absolute right-4 top-4 rounded-xl border-b-4 border-night-600 bg-night-800 p-2.5 text-sun-300"
-          aria-label="Som"
-        >
-          <IconSound off={g.stRef.current.muted} className="h-6 w-6" />
-        </button>
-
-        {/* logo */}
-        <div className="mt-[13vh] flex flex-col items-center animate-pop-in">
-          <div className="flex items-end gap-2">
-            <IconCoin className="h-10 w-10 animate-float-y" />
-            <h1
-              className="font-display text-[64px] leading-none tracking-wide text-sun-400"
-              style={{ textShadow: "0 4px 0 #e04343, 0 8px 0 rgba(7,13,36,0.45)", transform: "rotate(-2deg)" }}
-            >
-              SOLICITY
-            </h1>
-            <span className="animate-float-y" style={{ animationDelay: "0.5s" }}>
-              <IconCoin className="h-7 w-7" />
-            </span>
-          </div>
-          <p className="mt-3 font-body text-[15px] font-bold tracking-[0.22em] text-white/90 uppercase">
-            Construa · Toque · Prospere
-          </p>
-        </div>
-
-        <div className="flex w-full flex-col items-center gap-3">
-          {guide && (
-            <div className="w-full rounded-xl border-2 border-night-line bg-night-900/92 p-4 text-left animate-pop-in">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="font-display text-lg text-sun-300">Como jogar</span>
-                <button onClick={() => setGuide(false)} className="text-white/60">
-                  <IconClose className="h-5 w-5" />
-                </button>
-              </div>
-              <ul className="space-y-2.5 text-[13.5px] font-semibold text-white/90">
-                <li className="flex items-center gap-3">
-                  <span className="rounded-lg bg-night-700 p-1.5 text-sun-300"><IconTap className="h-5 w-5" /></span>
-                  Toque na cidade para coletar impostos na hora.
-                </li>
-                <li className="flex items-center gap-3">
-                  <span className="rounded-lg bg-night-700 p-1.5 text-grass-400"><IconBolt className="h-5 w-5" /></span>
-                  Compre prédios: eles geram dinheiro sozinhos, até offline.
-                </li>
-                <li className="flex items-center gap-3">
-                  <span className="rounded-lg bg-night-700 p-1.5 text-coral-400"><IconTrophy className="h-5 w-5" /></span>
-                  Ative melhorias e conquistas para multiplicar a renda.
-                </li>
-              </ul>
-            </div>
-          )}
-          <button
-            onClick={() => {
-              sfx.unlock();
-              sfx.coin();
-              g.start();
-            }}
-            className="btn-chunky w-full max-w-[320px] rounded-2xl border-b-[6px] border-sun-600 bg-sun-400 px-8 py-4 font-display text-2xl tracking-wider text-night-900 shadow-[0_10px_30px_rgba(255,180,3,0.35)]"
-          >
-            {g.hasSave ? "CONTINUAR" : "COMEÇAR"}
-          </button>
-          <button
-            onClick={() => {
-              sfx.unlock();
-              setGuide((v) => !v);
-            }}
-            className="btn-chunky rounded-xl border-b-4 border-night-600 bg-night-800 px-6 py-2.5 font-display text-base tracking-wide text-sky-pop"
-          >
-            COMO JOGAR
-          </button>
-          <p className="mt-1 text-[11px] font-bold tracking-widest text-white/50">SOLICITY · IDLE CITY BUILDER · V1.0</p>
-        </div>
+        <span className="ml-auto text-[10px] font-bold uppercase tracking-widest text-sky-200/40">Comprar</span>
       </div>
-    </div>
-  );
-}
-
-// ── Interface do jogo ────────────────────────────────────────────────────
-function GameUI({ g }: { g: G }) {
-  const [tab, setTab] = useState<Tab>("predios");
-  const [expanded, setExpanded] = useState(true);
-  const [buyMode, setBuyMode] = useState<BuyMode>(1);
-  const [resetArm, setResetArm] = useState(false);
-
-  const st = g.stRef.current;
-  const ips = g.incomePerSec();
-  const pop = g.population();
-  const need = levelXpNeed(st.level);
-  const xpPct = Math.min(100, (st.xp / need) * 100);
-  const sheetH = expanded ? "min(46vh, 430px)" : "86px";
-
-  return (
-    <>
-      {/* HUD superior */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-30 safe-top">
-        <div className="mx-auto flex max-w-md flex-col gap-1.5 px-3">
-          <div className="flex items-stretch gap-2">
-            <div
-              key={st.toques}
-              className="bump flex flex-1 items-center gap-2.5 rounded-xl border-2 border-night-line border-b-4 border-b-[#0a122c] bg-night-900/92 px-3 py-1.5"
-            >
-              <IconCoin className="h-9 w-9 shrink-0" />
-              <div className="min-w-0">
-                <div className="truncate font-display text-[26px] leading-7 text-sun-300">{fmtMoney(st.money)}</div>
-                <div className="flex items-center gap-1 text-[11.5px] font-extrabold text-grass-400">
-                  <IconBolt className="h-3 w-3" /> +{fmtMoney(ips)}/s
-                </div>
-              </div>
-            </div>
-            <button
-              onClick={() => g.setSettings(true)}
-              className="btn-chunky pointer-events-auto rounded-xl border-2 border-night-line border-b-4 border-b-[#0a122c] bg-night-900/92 px-3 text-white/85"
-              aria-label="Configurações"
-            >
-              <IconGear className="h-7 w-7" />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 rounded-lg border border-night-line bg-night-900/92 px-2.5 py-1">
-              <span className="font-display text-[15px] leading-5 text-coral-400">Nv {st.level}</span>
-              <span className="max-w-[92px] truncate text-[10.5px] font-extrabold tracking-wide text-white/60 uppercase">
-                {cityNameFor(st.level)}
-              </span>
-            </div>
-            <div className="h-[13px] flex-1 overflow-hidden rounded-full border border-night-line bg-night-900/92">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-coral-500 to-sun-400 transition-[width] duration-300"
-                style={{ width: `${xpPct}%` }}
-              />
-            </div>
-            <div className="flex items-center gap-1 rounded-lg border border-night-line bg-night-900/92 px-2.5 py-1 text-sky-pop">
-              <IconPeople className="h-4 w-4" />
-              <span className="text-[12px] font-extrabold">{fmt(pop)}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* flash de nível */}
-      {st.level > 1 && (
-        <div
-          key={st.level}
-          className="pointer-events-none fixed inset-0 z-20 animate-flash"
-          style={{ background: "radial-gradient(circle at 50% 45%, rgba(255,210,63,0.5), rgba(255,210,63,0) 65%)" }}
-        />
-      )}
-
-      {/* indicador de combo */}
-      {st.combo > 0 && (
-        <div
-          className="pointer-events-none fixed inset-x-0 z-30 flex justify-center transition-all duration-300 animate-pop-in"
-          style={{ bottom: `calc(${sheetH} + 12px)` }}
-        >
-          <div className="flex items-center gap-2 rounded-full border-2 border-sun-500 bg-night-900/95 px-4 py-1.5">
-            <IconTap className="h-4 w-4 text-sun-400" />
-            <span className="font-display text-[15px] text-sun-300">COMBO ×{g.comboMult().toFixed(2)}</span>
-            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-night-700">
-              <div className="h-full rounded-full bg-sun-400" style={{ width: `${(st.combo / 20) * 100}%` }} />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* dica inicial */}
-      {st.toques < 5 && (
-        <div
-          className="pointer-events-none fixed inset-x-0 z-20 flex justify-center transition-all duration-300"
-          style={{ bottom: `calc(${sheetH} + 52px)` }}
-        >
-          <div className="animate-pulse-soft rounded-full bg-night-900/85 px-4 py-1.5 text-[12.5px] font-extrabold text-white/90">
-            Toque no céu da cidade para coletar impostos
-          </div>
-        </div>
-      )}
-
-      {/* toasts */}
-      <div className="pointer-events-none fixed inset-x-0 top-[104px] z-40 flex flex-col items-center gap-1.5 px-4">
-        {g.toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`animate-toast-in flex items-center gap-2.5 rounded-xl border-2 px-4 py-2 shadow-lg ${
-              t.kind === "level"
-                ? "border-sun-500 bg-night-800 text-sun-300"
-                : t.kind === "achieve"
-                  ? "border-grass-500 bg-night-800 text-grass-400"
-                  : t.kind === "buy"
-                    ? "border-sky-pop bg-night-800 text-sky-pop"
-                    : "border-night-line bg-night-800 text-white"
+      {/* categorias */}
+      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+        {cats.map((c) => (
+          <button
+            key={c}
+            onClick={() => setCatFilter(c)}
+            className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-extrabold transition-colors ${
+              catFilter === c ? "bg-sky-pop text-night-950" : "border border-night-600 bg-night-800 text-sky-200/70"
             }`}
           >
-            {t.kind === "achieve" ? (
-              <IconTrophy className="h-5 w-5" />
-            ) : t.kind === "level" ? (
-              <IconBolt className="h-5 w-5" />
-            ) : (
-              <IconCoin className="h-5 w-5" />
-            )}
-            <div>
-              <div className="font-display text-[14.5px] leading-4">{t.title}</div>
-              <div className="text-[11px] font-bold text-white/70">{t.sub}</div>
-            </div>
-          </div>
+            {c === "todos" ? "Todos" : CAT_LABEL[c]}
+          </button>
         ))}
       </div>
 
-      {/* painel inferior */}
-      <div
-        className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-md flex-col rounded-t-2xl border-t-2 border-night-line bg-night-900/96 shadow-[0_-10px_40px_rgba(0,0,0,0.45)] backdrop-blur-sm animate-sheet-up transition-[height] duration-300 ease-out"
-        style={{ height: sheetH }}
-      >
-        <button
-          onClick={() => setExpanded((v) => !v)}
-          className="flex w-full flex-col items-center pt-2 pb-0.5"
-          aria-label="Expandir painel"
-        >
-          <span className="mb-1 h-1.5 w-12 rounded-full bg-night-600" />
-          <IconChevron up={!expanded} className="h-4 w-4 text-white/50" />
-        </button>
+      {rows.map((i) => {
+        const d = BUILDINGS[i];
+        const avail = g.isAvailable(i);
+        const tier = tierIndexFor(s.levels[i]);
+        const tv = d.tiers[tier];
+        const count = s.counts[i];
+        const level = s.levels[i];
+        const cost = g.costOf(i, buyMode === -1 ? Math.max(1, g.maxAffordable(i)) : buyMode);
+        const nBuy = buyMode === -1 ? g.maxAffordable(i) : buyMode;
+        const upCost = g.upCostOf(i);
+        const nextTierAt = TIER_LEVELS[tier + 1];
+        const lockedPop = popOf(g) < d.unlockPop;
+        const lockedLevel = s.level < d.unlockLevel;
+        const lockedZone = d.zone > s.districts;
 
-        {/* abas */}
-        <div className="flex gap-1.5 px-3 pb-2">
-          {(
-            [
-              ["predios", "Prédios"],
-              ["melhorias", "Melhorias"],
-              ["cidade", "Cidade"],
-            ] as [Tab, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => {
-                setTab(id);
-                setExpanded(true);
-              }}
-              className={`flex-1 rounded-lg py-2 font-display text-[15px] tracking-wide transition-colors ${
-                tab === id ? "bg-night-700 text-sun-300 shadow-inner" : "text-white/55"
-              }`}
-            >
-              {label}
-              {id === "melhorias" && UPGRADES.some((u) => !st.upgrades.includes(u.id) && st.money >= u.custo) && (
-                <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-grass-400 align-middle" />
-              )}
-            </button>
-          ))}
-        </div>
-
-        {expanded && (
-          <div className="no-scrollbar flex-1 overflow-y-auto px-3 safe-bottom">
-            {tab === "predios" && (
-              <>
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[11px] font-extrabold tracking-widest text-white/45 uppercase">Comprar</span>
-                  <div className="flex gap-1">
-                    {([1, 10, -1] as BuyMode[]).map((m) => (
-                      <button
-                        key={m}
-                        onClick={() => setBuyMode(m)}
-                        className={`rounded-md px-2.5 py-1 font-display text-[12.5px] ${
-                          buyMode === m ? "bg-sun-400 text-night-900" : "bg-night-700 text-white/60"
-                        }`}
-                      >
-                        {m === -1 ? "MÁX" : `×${m}`}
-                      </button>
-                    ))}
-                  </div>
+        if (!avail) {
+          const req = lockedZone
+            ? `Distrito: ${DISTRICTS[d.zone - 1].nome}`
+            : lockedPop
+              ? `População: ${fmt(d.unlockPop)} hab`
+              : `Cidade nível ${d.unlockLevel}`;
+          const prog = lockedZone ? s.districts / d.zone : lockedPop ? Math.min(1, popOf(g) / d.unlockPop) : s.level / d.unlockLevel;
+          return (
+            <div key={d.id} className="flex items-center gap-2.5 rounded-2xl border border-night-700 bg-night-800/50 px-3 py-2.5 opacity-70">
+              <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-night-950/60">
+                <BuildingIcon shape={d.tiers[0].shape} cor="#3a4560" cor2="#2a3350" className="h-8 w-8 opacity-60" />
+                <IconLock className="absolute -bottom-1 -right-1 h-4 w-4 text-sky-200/70" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-display text-[13px] tracking-wide text-sky-200/70">{d.nome}</div>
+                <div className="text-[11px] font-bold text-sky-200/50">{req}</div>
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-night-950">
+                  <div className="h-full rounded-full bg-sky-pop/50" style={{ width: `${Math.min(100, prog * 100)}%` }} />
                 </div>
-                <div className="space-y-2 pb-4">
-                  {BUILDINGS.map((def, i) => (
-                    <BuildingRow key={def.id} idx={i} g={g} buyMode={buyMode} />
-                  ))}
-                </div>
-              </>
-            )}
-
-            {tab === "melhorias" && (
-              <div className="space-y-2 pb-4">
-                <p className="mb-1 text-[11px] font-extrabold tracking-widest text-white/45 uppercase">
-                  Bônus permanentes da cidade
-                </p>
-                {UPGRADES.map((u) => {
-                  const owned = st.upgrades.includes(u.id);
-                  const afford = st.money >= u.custo;
-                  return (
-                    <div
-                      key={u.id}
-                      className={`flex items-center gap-3 rounded-xl border-2 p-2.5 ${
-                        owned ? "border-grass-600 bg-night-800/60" : "border-night-line bg-night-800"
-                      }`}
-                    >
-                      <span
-                        className={`rounded-lg p-2 ${owned ? "bg-grass-600/25 text-grass-400" : "bg-night-700 text-sun-300"}`}
-                      >
-                        {u.tipo === "renda" ? <IconBolt className="h-5 w-5" /> : <IconTap className="h-5 w-5" />}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-display text-[14.5px] text-white">{u.nome}</div>
-                        <div className="text-[11.5px] font-bold text-white/60">{u.desc}</div>
-                      </div>
-                      {owned ? (
-                        <span className="font-display text-[13px] text-grass-400">ATIVO</span>
-                      ) : (
-                        <button
-                          onClick={() => g.buyUpgrade(u.id)}
-                          className={`btn-chunky shrink-0 rounded-lg border-b-4 px-3 py-1.5 font-display text-[13.5px] ${
-                            afford
-                              ? "border-sun-600 bg-sun-400 text-night-900"
-                              : "border-[#0a122c] bg-night-700 text-white/40"
-                          }`}
-                        >
-                          {fmtMoney(u.custo)}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
               </div>
-            )}
-
-            {tab === "cidade" && (
-              <div className="space-y-3 pb-4">
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    ["Ganho total", fmtMoney(st.totalEarned)],
-                    ["Renda", fmtMoney(ips) + "/s"],
-                    ["Por toque", fmtMoney(g.tapValue())],
-                    ["Habitantes", fmt(pop)],
-                    ["Prédios", fmt(st.counts.reduce((a, b) => a + b, 0))],
-                    ["Toques", fmt(st.toques)],
-                    [
-                      "Tempo de cidade",
-                      fmtDuration((Date.now() - st.startTime) / 1000),
-                    ],
-                    ["Conquistas", `${st.achievements.length}/${ACHIEVEMENTS.length}`],
-                  ].map(([k, v]) => (
-                    <div key={k} className="rounded-xl border border-night-line bg-night-800 px-3 py-2">
-                      <div className="text-[10.5px] font-extrabold tracking-wider text-white/45 uppercase">{k}</div>
-                      <div className="font-display text-[16px] text-sun-300">{v}</div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex items-center justify-between rounded-xl border border-night-line bg-night-800 px-3 py-2.5">
-                  <span className="flex items-center gap-2 text-[13px] font-extrabold text-white/85">
-                    <IconSound off={st.muted} className="h-5 w-5 text-sun-300" /> Som
-                  </span>
-                  <button
-                    onClick={g.toggleMute}
-                    className={`rounded-full px-4 py-1 font-display text-[13px] ${
-                      st.muted ? "bg-night-700 text-white/50" : "bg-grass-500 text-night-900"
-                    }`}
-                  >
-                    {st.muted ? "NÃO" : "SIM"}
-                  </button>
-                </div>
-
-                <p className="text-[11px] font-extrabold tracking-widest text-white/45 uppercase">
-                  Conquistas (+2% de renda cada)
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {ACHIEVEMENTS.map((a) => {
-                    const ok = st.achievements.includes(a.id);
-                    return (
-                      <div
-                        key={a.id}
-                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 ${
-                          ok ? "border-sun-500 bg-night-800" : "border-night-line bg-night-800/50 opacity-55"
-                        }`}
-                      >
-                        <IconTrophy className={`h-4.5 w-4.5 shrink-0 ${ok ? "text-sun-400" : "text-white/40"}`} />
-                        <div className="min-w-0">
-                          <div className="truncate font-display text-[12.5px] leading-4 text-white">{a.nome}</div>
-                          <div className="truncate text-[10px] font-bold text-white/50">{a.desc}</div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <button
-                  onClick={() => {
-                    if (!resetArm) {
-                      setResetArm(true);
-                      window.setTimeout(() => setResetArm(false), 2600);
-                    } else {
-                      setResetArm(false);
-                      g.resetGame();
-                    }
-                  }}
-                  className={`btn-chunky flex w-full items-center justify-center gap-2 rounded-xl border-b-4 py-2.5 font-display text-[15px] ${
-                    resetArm
-                      ? "border-[#7a1616] bg-coral-600 text-white"
-                      : "border-[#0a122c] bg-night-800 text-coral-400"
-                  }`}
-                >
-                  <IconRestart className="h-5 w-5" />
-                  {resetArm ? "Toque de novo para confirmar" : "Reiniciar cidade"}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* modal offline */}
-      {g.offline && (
-        <Overlay>
-          <div className="w-full max-w-[320px] rounded-2xl border-2 border-night-line bg-night-800 p-5 text-center animate-pop-in">
-            <IconClock className="mx-auto mb-2 h-10 w-10 text-sky-pop" />
-            <div className="font-display text-2xl text-white">Bem-vindo de volta!</div>
-            <p className="mt-1 text-[13px] font-bold text-white/65">
-              Sua cidade trabalhou por <span className="text-sky-pop">{fmtDuration(g.offline.secs)}</span> enquanto você
-              esteve fora.
-            </p>
-            <div className="mx-auto mt-3 flex w-fit items-center gap-2 rounded-xl border-2 border-sun-500 bg-night-900 px-4 py-2">
-              <IconCoin className="h-7 w-7" />
-              <span className="font-display text-[24px] text-sun-300">{fmtMoney(g.offline.amount)}</span>
             </div>
-            <button
-              onClick={g.collectOffline}
-              className="btn-chunky mt-4 w-full rounded-xl border-b-[5px] border-grass-600 bg-grass-500 py-3 font-display text-xl tracking-wide text-night-900"
-            >
-              COLETAR
-            </button>
-          </div>
-        </Overlay>
-      )}
+          );
+        }
 
-      {/* configurações / pausa */}
-      {g.settings && (
-        <Overlay>
-          <div className="w-full max-w-[330px] rounded-2xl border-2 border-night-line bg-night-800 p-5 animate-pop-in">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="font-display text-[26px] text-sun-300">PAUSA</span>
-              <button onClick={() => g.setSettings(false)} className="btn-chunky rounded-lg bg-night-700 p-1.5 text-white/70">
-                <IconClose className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="space-y-2 text-[13.5px] font-bold text-white/85">
-              <div className="flex items-center justify-between rounded-xl border border-night-line bg-night-900 px-3.5 py-2.5">
-                <span className="flex items-center gap-2">
-                  <IconSound off={st.muted} className="h-5 w-5 text-sun-300" /> Efeitos sonoros
-                </span>
-                <button
-                  onClick={g.toggleMute}
-                  className={`rounded-full px-4 py-1 font-display text-[13px] ${
-                    st.muted ? "bg-night-700 text-white/50" : "bg-grass-500 text-night-900"
-                  }`}
-                >
-                  {st.muted ? "NÃO" : "SIM"}
-                </button>
+        return (
+          <div key={d.id} className="rounded-2xl border border-night-600 bg-night-800/80 px-3 py-2.5">
+            <div className="flex items-center gap-2.5">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-night-950/70">
+                <BuildingIcon shape={tv.shape} cor={tv.cor} cor2={tv.cor2} className="h-8 w-8" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate font-display text-[14px] tracking-wide text-sky-50">{d.nome}</span>
+                  {g.isNew(i) && (
+                    <span className="animate-pulse-soft rounded-md bg-coral-500 px-1.5 py-0.5 font-display text-[9px] tracking-wider text-white">
+                      NOVO
+                    </span>
+                  )}
+                  {count > 0 && (
+                    <span className="rounded-md bg-night-600 px-1.5 py-0.5 font-display text-[10px] tracking-wide text-sun-300">
+                      Nv {level}
+                    </span>
+                  )}
+                </div>
+                <div className="truncate text-[11px] font-bold text-sky-200/70">
+                  {count > 0 ? (
+                    <>
+                      <span className="text-grass-400">+{money(g.buildingIncome(i))}/s</span> • {fmt(Math.round(d.pop * count * (1 + 0.08 * (level - 1))))} hab • ×{count}
+                    </>
+                  ) : (
+                    <>
+                      {CAT_LABEL[d.cat]} • {fmt(d.pop)} hab cada
+                    </>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-2.5 rounded-xl border border-night-line bg-night-900 px-3.5 py-2.5 text-white/60">
-                <IconTap className="h-5 w-5 shrink-0 text-sun-300" />
-                Toque na cidade, compre prédios e volte depois — a renda continua contando.
-              </div>
-              <p className="px-1 text-center text-[11px] font-bold text-white/40">
-                Progresso salvo automaticamente neste aparelho.
-              </p>
               <button
-                onClick={() => {
-                  g.setSettings(false);
-                  sfx.coin();
-                }}
-                className="btn-chunky w-full rounded-xl border-b-[5px] border-sun-600 bg-sun-400 py-3 font-display text-xl tracking-wide text-night-900"
+                onClick={() => g.buyBuilding(i, buyMode)}
+                disabled={s.money < cost || nBuy < 1}
+                className={`btn-chunky shrink-0 rounded-xl px-3 py-2 text-center ${
+                  s.money >= cost && nBuy >= 1
+                    ? "bg-gradient-to-b from-grass-400 to-grass-600 text-night-950"
+                    : "bg-night-700 text-sky-200/40"
+                }`}
+                style={s.money >= cost && nBuy >= 1 ? { boxShadow: "0 3px 0 #14532d" } : undefined}
               >
-                VOLTAR À CIDADE
+                <div className="font-display text-[13px] leading-4 tracking-wide">
+                  {buyMode === -1 ? `×${Math.max(0, nBuy)}` : `×${buyMode}`}
+                </div>
+                <div className="text-[10px] font-extrabold opacity-90">{money(cost)}</div>
               </button>
             </div>
+            {count > 0 && (
+              <button
+                onClick={() => g.upgradeBuilding(i)}
+                disabled={s.money < upCost}
+                className={`btn-chunky mt-2 flex w-full items-center justify-between rounded-xl px-3 py-1.5 ${
+                  s.money >= upCost ? "border border-sun-500/60 bg-sun-500/15" : "border border-night-600 bg-night-900/60 opacity-60"
+                }`}
+              >
+                <span className="flex items-center gap-1.5 font-display text-[12px] tracking-wide text-sun-300">
+                  <IconArrowUp className="h-3.5 w-3.5" />
+                  NÍVEL {level + 1}
+                  <span className="font-body text-[10px] font-bold text-sky-200/60">
+                    renda +22%{nextTierAt ? ` • novo visual no nv ${nextTierAt}` : ""}
+                  </span>
+                </span>
+                <span className="text-[11px] font-extrabold text-sun-300">{money(upCost)}</span>
+              </button>
+            )}
           </div>
-        </Overlay>
-      )}
-    </>
+        );
+      })}
+    </div>
   );
+
+  function popOf(gg: G) {
+    return gg.population();
+  }
 }
 
-function Overlay({ children }: { children: React.ReactNode }) {
+function UpgradesTab({ g }: { g: G }) {
+  const s = g.stRef.current;
+  const avail = UPGRADES.filter((u) => !s.upgrades.includes(u.id) && s.level >= u.unlockLevel);
+  const future = UPGRADES.filter((u) => !s.upgrades.includes(u.id) && s.level < u.unlockLevel);
+  const done = UPGRADES.filter((u) => s.upgrades.includes(u.id));
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-night-950/75 px-6 backdrop-blur-[2px]">
-      {children}
+    <div className="flex flex-col gap-2">
+      {avail.length === 0 && future.length === 0 && (
+        <div className="rounded-xl border border-night-700 bg-night-800/60 px-3 py-4 text-center text-[12px] font-bold text-sky-200/60">
+          Todas as melhorias compradas!
+        </div>
+      )}
+      {avail.map((u) => (
+        <div key={u.id} className="flex items-center gap-2.5 rounded-2xl border border-night-600 bg-night-800/80 px-3 py-2.5">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-night-950/70">
+            <IconBolt className="h-5 w-5 text-sun-400" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-display text-[13px] tracking-wide text-sky-50">{u.nome}</div>
+            <div className="truncate text-[11px] font-bold text-sky-200/70">{u.desc}</div>
+          </div>
+          <button
+            onClick={() => g.buyUpgrade(u.id)}
+            disabled={s.money < u.custo}
+            className={`btn-chunky shrink-0 rounded-xl px-3 py-2 text-[11px] font-extrabold ${
+              s.money >= u.custo ? "bg-gradient-to-b from-sun-400 to-sun-600 text-night-950" : "bg-night-700 text-sky-200/40"
+            }`}
+            style={s.money >= u.custo ? { boxShadow: "0 3px 0 #92400e" } : undefined}
+          >
+            {money(u.custo)}
+          </button>
+        </div>
+      ))}
+      {future.map((u) => (
+        <div key={u.id} className="flex items-center gap-2.5 rounded-2xl border border-night-700 bg-night-800/40 px-3 py-2.5 opacity-60">
+          <IconLock className="h-5 w-5 shrink-0 text-sky-200/60" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-display text-[13px] tracking-wide text-sky-200/70">{u.nome}</div>
+            <div className="text-[11px] font-bold text-sky-200/50">Desbloqueia no nível {u.unlockLevel}</div>
+          </div>
+          <span className="text-[11px] font-extrabold text-sky-200/40">{money(u.custo)}</span>
+        </div>
+      ))}
+      {done.length > 0 && (
+        <div className="mt-1 rounded-xl border border-night-700 bg-night-950/40 px-3 py-2">
+          <div className="text-[10px] font-bold uppercase tracking-widest text-sky-200/40">Ativas ({done.length})</div>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {done.map((u) => (
+              <span key={u.id} className="flex items-center gap-1 rounded-md bg-night-700 px-2 py-0.5 text-[10px] font-bold text-grass-400">
+                <IconCheck className="h-2.5 w-2.5" />
+                {u.nome}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-// ── linha de prédio ──────────────────────────────────────────────────────
-function BuildingRow({ idx, g, buyMode }: { idx: number; g: G; buyMode: BuyMode }) {
-  const st = g.stRef.current;
-  const def = BUILDINGS[idx];
-  const owned = st.counts[idx];
-  const n = buyMode === -1 ? Math.max(1, g.maxAffordable(idx)) : buyMode;
-  const cost = g.costOf(idx, n);
-  const afford = st.money >= cost;
-  const locked = owned === 0 && def.custoBase > st.totalEarned * 3 + 40;
-
+function CityTab({
+  g,
+  snap,
+  hap,
+  mood,
+  resetArm,
+  setResetArm,
+}: {
+  g: G;
+  snap: ReturnType<G["makeSnap"]>;
+  hap: number;
+  mood: "happy" | "ok" | "sad";
+  resetArm: boolean;
+  setResetArm: (v: boolean) => void;
+}) {
+  const s = g.stRef.current;
+  const svc = g.services();
+  const next = DISTRICTS[s.districts];
+  const canDistrict = next && s.level >= next.levelReq && s.money >= next.custo;
+  const gain = g.prestigeGain();
   return (
-    <div
-      className={`flex items-center gap-2.5 rounded-xl border-2 p-2 ${
-        locked ? "border-night-line bg-night-800/45 opacity-60" : "border-night-line bg-night-800"
-      }`}
-    >
-      <span className="relative grid h-12 w-12 shrink-0 place-items-center rounded-lg" style={{ background: `${def.cor}22` }}>
-        <BuildingIcon shape={def.shape} cor={def.cor} cor2={def.cor2} className="h-9 w-9" />
-        {owned > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 rounded-md border border-night-line bg-night-900 px-1.5 py-px font-display text-[11px] text-sun-300">
-            {owned}
-          </span>
-        )}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="truncate font-display text-[14.5px] leading-4 text-white">{def.nome}</div>
-        <div className="truncate text-[10.5px] font-bold text-white/50">{def.desc}</div>
-        <div className="mt-0.5 flex items-center gap-2 text-[11px] font-extrabold">
-          <span className="text-grass-400">+{fmtMoney(def.renda)}/s</span>
-          <span className="text-sky-pop">+{fmt(def.pop)} hab.</span>
+    <div className="flex flex-col gap-2.5">
+      {/* felicidade */}
+      <div className="flex items-center gap-3 rounded-2xl border border-night-600 bg-night-800/80 px-3 py-2.5">
+        <IconFace mood={mood} className="h-10 w-10 shrink-0" />
+        <div className="flex-1">
+          <div className="flex items-center justify-between">
+            <span className="font-display text-[14px] tracking-wide text-sky-50">Felicidade</span>
+            <span className="font-display text-[15px] text-sun-300">{hap}%</span>
+          </div>
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-night-950">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${hap >= 75 ? "bg-grass-400" : hap >= 45 ? "bg-sun-400" : "bg-coral-500"}`}
+              style={{ width: `${hap}%` }}
+            />
+          </div>
+          <div className="mt-0.5 text-[10px] font-bold text-sky-200/50">Cidade feliz paga até +20% de impostos</div>
         </div>
       </div>
+
+      {/* serviços */}
+      <div className="rounded-2xl border border-night-600 bg-night-800/80 px-3 py-2.5">
+        <div className="text-[10px] font-bold uppercase tracking-widest text-sky-200/40">Serviços públicos</div>
+        <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
+          {(Object.keys(SVC_LABEL) as ("edu" | "sau" | "laz" | "seg")[]).map((k) => {
+            const c = Math.round(svc.cov[k] * 100);
+            return (
+              <div key={k}>
+                <div className="flex justify-between text-[11px] font-extrabold">
+                  <span className="text-sky-100/90">{SVC_LABEL[k]}</span>
+                  <span className={c >= 100 ? "text-grass-400" : c >= 50 ? "text-sun-300" : "text-coral-400"}>{c}%</span>
+                </div>
+                <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-night-950">
+                  <div className={`h-full rounded-full ${c >= 100 ? "bg-grass-400" : c >= 50 ? "bg-sun-400" : "bg-coral-400"}`} style={{ width: `${c}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* distrito atual + próximo */}
+      <div className="rounded-2xl border border-night-600 bg-night-800/80 px-3 py-2.5">
+        <div className="flex items-center justify-between">
+          <span className="font-display text-[14px] tracking-wide text-sky-50">Distritos</span>
+          <span className="text-[11px] font-extrabold text-sky-200/60">
+            {s.districts}/{DISTRICTS.length}
+          </span>
+        </div>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {DISTRICTS.map((d, i) => (
+            <span
+              key={d.id}
+              className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
+                i < s.districts ? "bg-grass-500/25 text-grass-400" : i === s.districts ? "bg-sun-500/25 text-sun-300" : "bg-night-700 text-sky-200/40"
+              }`}
+            >
+              {d.nome}
+            </span>
+          ))}
+        </div>
+        {next && (
+          <div className="mt-2.5 flex items-center gap-2.5 rounded-xl border border-sun-500/40 bg-night-900/70 px-3 py-2">
+            <IconMap className="h-6 w-6 shrink-0 text-sun-400" />
+            <div className="min-w-0 flex-1">
+              <div className="font-display text-[13px] tracking-wide text-sun-300">{next.nome}</div>
+              <div className="text-[10px] font-bold text-sky-200/60">
+                Requer nível {next.levelReq}
+                {s.level < next.levelReq ? ` (atual: ${s.level})` : ""} • {next.desc}
+              </div>
+            </div>
+            <button
+              onClick={g.buyDistrict}
+              disabled={!canDistrict}
+              className={`btn-chunky shrink-0 rounded-xl px-3 py-2 text-[11px] font-extrabold ${
+                canDistrict ? "bg-gradient-to-b from-sun-400 to-sun-600 text-night-950" : "bg-night-700 text-sky-200/40"
+              }`}
+              style={canDistrict ? { boxShadow: "0 3px 0 #92400e" } : undefined}
+            >
+              {money(next.custo)}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* prestígio */}
+      <div className="rounded-2xl border border-sun-500/40 bg-gradient-to-b from-night-800 to-night-900 px-3 py-2.5">
+        <div className="flex items-center gap-2">
+          <IconStar className="h-5 w-5 text-sun-400" />
+          <span className="font-display text-[14px] tracking-wide text-sun-300">Renascimento da Cidade</span>
+        </div>
+        <p className="mt-1 text-[11px] font-bold leading-4 text-sky-200/70">
+          Recomece do zero em troca de <span className="text-sun-300">Estrelas de Urbanista</span>: +10% de renda permanente cada.
+          {s.stars > 0 && ` Você tem ${s.stars} estrela${s.stars > 1 ? "s" : ""} (+${s.stars * 10}%).`}
+        </p>
+        <button
+          onClick={g.doPrestige}
+          disabled={!g.prestigeReady() || gain < 1}
+          className={`btn-chunky mt-2 w-full rounded-xl py-2 font-display text-[13px] tracking-wide ${
+            g.prestigeReady() && gain >= 1 ? "bg-gradient-to-b from-sun-400 to-sun-600 text-night-950" : "bg-night-700 text-sky-200/40"
+          }`}
+          style={g.prestigeReady() && gain >= 1 ? { boxShadow: "0 3px 0 #92400e" } : undefined}
+        >
+          {g.prestigeReady() && gain >= 1
+            ? `RENASCER • +${gain} ESTRELA${gain > 1 ? "S" : ""}`
+            : `RENASCER • ganhe §${fmt(1e9)} nesta era (${fmt(s.runEarned)})`}
+        </button>
+      </div>
+
+      {/* estatísticas */}
+      <div className="grid grid-cols-2 gap-2">
+        <Stat label="Ganhos totais" value={money(snap.ganhoTotal)} />
+        <Stat label="Prédios" value={fmt(snap.prediosTotal)} />
+        <Stat label="Tipos construídos" value={`${snap.tiposUnicos}/${BUILDINGS.length}`} />
+        <Stat label="Toques de imposto" value={fmt(snap.toques)} />
+      </div>
+
       <button
-        onClick={() => g.buyBuilding(idx, buyMode)}
-        disabled={!afford}
-        className={`btn-chunky shrink-0 rounded-lg border-b-4 px-2.5 py-2 text-center ${
-          afford ? "border-sun-600 bg-sun-400" : "border-[#0a122c] bg-night-700"
+        onClick={() => {
+          if (!resetArm) {
+            setResetArm(true);
+            window.setTimeout(() => setResetArm(false), 2500);
+          } else {
+            g.resetGame();
+            setResetArm(false);
+          }
+        }}
+        className={`btn-chunky flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-2 font-display text-[12px] tracking-wide ${
+          resetArm ? "border-coral-500 bg-coral-600/40 text-white" : "border-night-600 bg-night-800 text-sky-200/60"
         }`}
-        style={{ minWidth: 76 }}
       >
-        <span className={`block font-display text-[13.5px] leading-4 ${afford ? "text-night-900" : "text-white/35"}`}>
-          {fmtMoney(cost)}
-        </span>
-        <span className={`block text-[10px] font-extrabold ${afford ? "text-night-900/70" : "text-white/25"}`}>
-          {buyMode === -1 ? `+${n}` : `+${buyMode}`}
-        </span>
+        <IconRestart className="h-4 w-4" />
+        {resetArm ? "TOQUE DE NOVO PARA CONFIRMAR" : "REINICIAR TUDO"}
       </button>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-night-700 bg-night-800/60 px-3 py-2">
+      <div className="text-[9px] font-bold uppercase tracking-widest text-sky-200/40">{label}</div>
+      <div className="font-display text-[15px] tracking-wide text-sky-100">{value}</div>
+    </div>
+  );
+}
+
+function MissionsTab({
+  g,
+  snap,
+  missionReady,
+}: {
+  g: G;
+  snap: ReturnType<G["makeSnap"]>;
+  missionReady: boolean;
+}) {
+  const s = g.stRef.current;
+  const mission = g.currentMission();
+  const doneCount = s.missionsClaimed.length;
+  return (
+    <div className="flex flex-col gap-2.5">
+      {mission ? (
+        <div
+          className={`rounded-2xl border-2 px-3 py-3 ${missionReady ? "border-grass-400 bg-grass-500/10" : "border-night-600 bg-night-800/80"}`}
+        >
+          <div className="text-[9px] font-bold uppercase tracking-widest text-sky-200/40">
+            Missão {doneCount + 1} de {MISSIONS.length}
+          </div>
+          <div className="mt-1 font-display text-[16px] tracking-wide text-sky-50">{mission.nome}</div>
+          <div className="text-[12px] font-bold text-sky-200/70">{mission.desc}</div>
+          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-night-950">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${missionReady ? "bg-grass-400" : "bg-sky-pop"}`}
+              style={{ width: `${Math.min(100, mission.progresso(snap) * 100)}%` }}
+            />
+          </div>
+          <div className="mt-2 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-[12px] font-extrabold text-sun-300">
+              <IconCoin className="h-4 w-4" />
+              {money(mission.reward)}
+            </span>
+            <button
+              onClick={g.claimMission}
+              disabled={!missionReady}
+              className={`btn-chunky rounded-xl px-4 py-2 font-display text-[13px] tracking-wide ${
+                missionReady ? "animate-pulse-soft bg-gradient-to-b from-grass-400 to-grass-600 text-night-950" : "bg-night-700 text-sky-200/40"
+              }`}
+              style={missionReady ? { boxShadow: "0 3px 0 #14532d" } : undefined}
+            >
+              {missionReady ? "COLETAR" : "EM PROGRESSO"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-night-700 bg-night-800/60 px-3 py-4 text-center text-[12px] font-bold text-sky-200/60">
+          Todas as missões concluídas. Você é uma lenda urbana!
+        </div>
+      )}
+
+      {/* conquistas */}
+      <div className="rounded-2xl border border-night-600 bg-night-800/80 px-3 py-2.5">
+        <div className="flex items-center justify-between">
+          <span className="flex items-center gap-1.5 font-display text-[14px] tracking-wide text-sky-50">
+            <IconTrophy className="h-4 w-4 text-sun-400" />
+            Conquistas
+          </span>
+          <span className="text-[11px] font-extrabold text-sky-200/60">
+            {s.achievements.length}/{ACHIEVEMENTS.length} • +{s.achievements.length * 2}% renda
+          </span>
+        </div>
+        <div className="mt-2 grid grid-cols-1 gap-1.5">
+          {ACHIEVEMENTS.map((a) => {
+            const ok = s.achievements.includes(a.id);
+            return (
+              <div
+                key={a.id}
+                className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${ok ? "bg-grass-500/10" : "bg-night-950/40 opacity-60"}`}
+              >
+                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ${ok ? "bg-grass-500/30 text-grass-400" : "bg-night-700 text-sky-200/40"}`}>
+                  {ok ? <IconCheck className="h-3.5 w-3.5" /> : <IconLock className="h-3.5 w-3.5" />}
+                </span>
+                <div className="min-w-0">
+                  <div className={`truncate text-[12px] font-extrabold ${ok ? "text-grass-400" : "text-sky-200/60"}`}>{a.nome}</div>
+                  <div className="truncate text-[10px] font-bold text-sky-200/45">{a.desc}</div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

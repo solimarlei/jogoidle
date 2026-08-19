@@ -156,3 +156,57 @@ export const BuildingIcon = ({ shape, cor, cor2, className }: P & { shape: Shape
       );
   }
 };
+
+export const IconLock = ({ className }: P) => (
+  <svg viewBox="0 0 24 24" className={className} fill="currentColor">
+    <path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0z" />
+    <circle cx="12" cy="15" r="1.6" fill="#0b1533" />
+  </svg>
+);
+
+export const IconStar = ({ className }: P) => (
+  <svg viewBox="0 0 24 24" className={className} fill="currentColor">
+    <path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z" />
+  </svg>
+);
+
+export const IconFace = ({ className, mood }: P & { mood: "happy" | "ok" | "sad" }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none">
+    <circle cx="12" cy="12" r="10" fill="#ffd23f" stroke="#b8860b" strokeWidth="1.6" />
+    <circle cx="8.6" cy="10" r="1.4" fill="#5a3c00" />
+    <circle cx="15.4" cy="10" r="1.4" fill="#5a3c00" />
+    {mood === "happy" && <path d="M7.5 14c1 2.4 2.6 3.6 4.5 3.6S15.5 16.4 16.5 14" stroke="#5a3c00" strokeWidth="1.8" strokeLinecap="round" />}
+    {mood === "ok" && <path d="M8 15.4h8" stroke="#5a3c00" strokeWidth="1.8" strokeLinecap="round" />}
+    {mood === "sad" && <path d="M7.5 17c1-2.4 2.6-3.6 4.5-3.6s3.5 1.2 4.5 3.6" stroke="#5a3c00" strokeWidth="1.8" strokeLinecap="round" />}
+  </svg>
+);
+
+export const IconCheck = ({ className }: P) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4.5 12.5l5 5L19.5 7" />
+  </svg>
+);
+
+export const IconArrowUp = ({ className }: P) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" />
+  </svg>
+);
+
+export const IconMap = ({ className }: P) => (
+  <svg viewBox="0 0 24 24" className={className} fill="currentColor">
+    <path d="M9 3 3.5 5.2a1 1 0 0 0-.5.9v13.4a1 1 0 0 0 1.4.9L9 18.5l6 2.5 5.5-2.2a1 1 0 0 0 .5-.9V4.5a1 1 0 0 0-1.4-.9L15 5.5zm0 2.2v11.6l6 2.4V6.9z" />
+  </svg>
+);
+
+export const IconTarget = ({ className }: P) => (
+  <svg viewBox="0 0 24 24" className={className} fill="currentColor">
+    <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 4a6 6 0 1 1 0 12 6 6 0 0 1 0-12zm0 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" fillRule="evenodd" />
+  </svg>
+);
+
+export const IconBuild = ({ className }: P) => (
+  <svg viewBox="0 0 24 24" className={className} fill="currentColor">
+    <path d="M3 21V10l5-3v14zm7 0V4l6 3v14zm8 0v-9l3 1.5V21z" />
+  </svg>
+);
